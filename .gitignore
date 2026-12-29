@@ -1,0 +1,7 @@
+.agemir-assistant/
+target/
+node_modules/
+dist/
+*.gguf
+*.onnx
+/models/
