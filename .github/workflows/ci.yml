@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, master, "feat/**"]
+    branches: ["main", "master", "feat/**", "fix/**"]
   pull_request:
 
 env:
@@ -12,6 +12,7 @@ jobs:
   rust:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -20,6 +21,36 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies (incl. libspeechd-dev)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            cmake \
+            clang \
+            libclang-dev \
+            pkg-config \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            libasound2-dev \
+            libpipewire-0.3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            libspeechd-dev
+
+      - name: Configure LLVM / libclang on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Test-Path 'C:\Program Files\LLVM\bin') {
+            "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          } else {
+            choco install llvm --no-progress -y
+            "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          }
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -37,6 +68,12 @@ jobs:
           RUSTFLAGS: "-D warnings"
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Check os-tts feature compilation (Linux + speech-dispatcher)
+        if: runner.os == 'Linux'
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo check -p emi-speech -p agemir-assistant --features os-tts
+
       - name: Run tests
         run: cargo test --workspace
 
@@ -49,3 +86,163 @@ jobs:
       - name: Run cargo-deny check
         if: runner.os == 'Linux'
         run: cargo deny check
+
+  frontend:
+    name: Frontend (check, lint, test, build)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+
+      - name: Install dependencies
+        working-directory: app/ui
+        run: npm ci
+
+      - name: Type-check Svelte & TypeScript
+        working-directory: app/ui
+        run: npm run check
+
+      - name: Lint
+        working-directory: app/ui
+        run: npm run lint
+
+      - name: Run Vitest unit tests
+        working-directory: app/ui
+        run: npm test -- --run
+
+      - name: Build production bundle
+        working-directory: app/ui
+        run: npm run build
+
+      - name: Upload built UI dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: app/ui/dist
+          if-no-files-found: error
+
+  e2e:
+    name: E2E (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    needs: [frontend]
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built UI dist
+        uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: app/ui/dist
+
+      - name: Install Linux Tauri, WebKitWebDriver & Xvfb dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            cmake \
+            clang \
+            libclang-dev \
+            pkg-config \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            libasound2-dev \
+            libpipewire-0.3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            libspeechd-dev \
+            xvfb \
+            webkit2gtk-driver \
+            dbus-x11
+
+      - name: Configure LLVM / libclang on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Test-Path 'C:\Program Files\LLVM\bin') {
+            "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          } else {
+            choco install llvm --no-progress -y
+            "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          }
+
+      - name: Resolve msedgedriver.exe on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if ($env:EDGEWEBDRIVER -and (Test-Path (Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'))) {
+            $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
+            "EMI_NATIVE_DRIVER=$driver" >> $env:GITHUB_ENV
+            Write-Host "Using EDGEWEBDRIVER: $driver"
+          } elseif (Get-Command msedgedriver.exe -ErrorAction SilentlyContinue) {
+            $driver = (Get-Command msedgedriver.exe).Source
+            "EMI_NATIVE_DRIVER=$driver" >> $env:GITHUB_ENV
+            Write-Host "Using PATH msedgedriver.exe: $driver"
+          } else {
+            throw 'msedgedriver.exe not found on runner'
+          }
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install tauri-driver
+        run: |
+          if command -v tauri-driver >/dev/null 2>&1; then
+            echo "tauri-driver already available"
+          else
+            cargo install tauri-driver --locked
+          fi
+        shell: bash
+
+      - name: Stage debug emi-agent sidecar (Linux)
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/stage-sidecar.sh --debug
+
+      - name: Stage debug emi-agent sidecar (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh packaging/windows/stage-sidecar.ps1 -Profile debug
+
+      - name: Build agemir-assistant (debug)
+        run: cargo build -p agemir-assistant
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install E2E dependencies
+        working-directory: e2e
+        run: npm ci
+
+      - name: Run E2E smoke (Linux xvfb-run)
+        if: runner.os == 'Linux'
+        working-directory: e2e
+        run: xvfb-run -a dbus-run-session env WEBKIT_DISABLE_DMABUF_RENDERER=1 npm test
+
+      - name: Run E2E smoke (Windows)
+        if: runner.os == 'Windows'
+        working-directory: e2e
+        run: npm test

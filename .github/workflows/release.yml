@@ -1,0 +1,280 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label override (defaults to tauri.conf.json version)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux-appimage:
+    name: Linux AppImage (ubuntu-22.04)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.version }}" ]]; then
+            VER="${{ inputs.version }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          else
+            VER="$(node -p "require('./app/src-tauri/tauri.conf.json').version")"
+          fi
+          echo "version=${VER}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Linux build, WebKitGTK 4.1, audio, speech-dispatcher & Xvfb dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            cmake \
+            clang \
+            libclang-dev \
+            pkg-config \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            libasound2-dev \
+            libpipewire-0.3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            libspeechd-dev \
+            libfuse2 \
+            file \
+            xvfb \
+            webkit2gtk-driver \
+            dbus-x11
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+
+      - name: Build frontend
+        working-directory: app/ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Stage release emi-agent sidecar
+        run: bash packaging/linux/stage-sidecar.sh --release
+
+      - name: Build AppImage
+        working-directory: app
+        run: npx --yes @tauri-apps/cli@2 build --bundles appimage
+
+      - name: Prepare AppImage artifact & xvfb launch smoke
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir -p dist-release
+          APPIMAGE_SRC="$(find target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)"
+          if [[ -z "${APPIMAGE_SRC}" ]]; then
+            echo "error: no AppImage found in target/release/bundle/appimage" >&2
+            exit 1
+          fi
+          APPIMAGE_DST="dist-release/Agemir-Assistant-${VER}-x86_64.AppImage"
+          cp "${APPIMAGE_SRC}" "${APPIMAGE_DST}"
+          chmod +x "${APPIMAGE_DST}"
+
+          SMOKE_CFG="$(mktemp -d)"
+          trap 'rm -rf "${SMOKE_CFG}"' EXIT
+          set +e
+          xvfb-run -a dbus-run-session env \
+            WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+            APPIMAGE_EXTRACT_AND_RUN=1 \
+            AGEMIR_CONFIG_DIR="${SMOKE_CFG}" \
+            timeout 5 "./${APPIMAGE_DST}" --simulate --settings
+          RC=$?
+          set -e
+          if [[ "${RC}" -ne 124 ]]; then
+            echo "error: AppImage smoke exited with ${RC} (expected 124 from timeout)" >&2
+            exit 1
+          fi
+          echo "AppImage xvfb smoke passed (exit 124 — alive after 5s)"
+
+      - name: Upload Linux release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist-release/*
+          if-no-files-found: error
+
+  windows-nsis:
+    name: Windows NSIS (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.version }}') {
+            $ver = '${{ inputs.version }}'
+          } elseif ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $ver = $env:GITHUB_REF.Substring('refs/tags/v'.Length)
+          } else {
+            $ver = (Get-Content 'app/src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json).version
+          }
+          "version=$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Configure LLVM / libclang for llama-cpp-2
+        shell: pwsh
+        run: |
+          if (Test-Path 'C:\Program Files\LLVM\bin') {
+            "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          } else {
+            choco install llvm --no-progress -y
+            "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          }
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+
+      - name: Build frontend
+        working-directory: app/ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Stage release emi-agent sidecar & companion DLLs
+        shell: pwsh
+        run: pwsh packaging/windows/stage-sidecar.ps1 -Profile release
+
+      - name: Build NSIS installer
+        working-directory: app
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+
+      - name: Verify sidecar, DLL dir & installer artifact
+        shell: pwsh
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          $sidecar = 'app/src-tauri/binaries/emi-agent-x86_64-pc-windows-msvc.exe'
+          if (-not (Test-Path $sidecar)) { throw "Missing staged sidecar: $sidecar" }
+          if ((Get-Item $sidecar).Length -lt 1024) { throw "Staged sidecar too small: $sidecar" }
+
+          $dllDir = 'app/src-tauri/binaries/msvc_dlls'
+          if (-not (Test-Path $dllDir)) { throw "Missing DLL staging directory: $dllDir" }
+
+          $installer = Get-ChildItem 'target/release/bundle/nsis' -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'No NSIS setup.exe found in target/release/bundle/nsis' }
+
+          New-Item -ItemType Directory -Force -Path 'dist-release' | Out-Null
+          $dst = "dist-release/Agemir-Assistant-$($env:VER)-x86_64-setup.exe"
+          Copy-Item -Force -Path $installer.FullName -Destination $dst
+          Write-Host "Verified sidecar ($((Get-Item $sidecar).Length) bytes), DLL dir, and installer: $dst"
+
+      - name: Upload Windows release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist-release/*
+          if-no-files-found: error
+
+  macos-source:
+    name: macOS source tarball (no .dmg)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build macOS source tarball & README-macOS.md
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.version }}" ]]; then
+            VER="${{ inputs.version }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          else
+            VER="$(node -p "require('./app/src-tauri/tauri.conf.json').version")"
+          fi
+          mkdir -p dist-release
+          git archive --format=tar.gz \
+            --prefix="Agemir-Assistant-${VER}/" \
+            -o "dist-release/Agemir-Assistant-${VER}-macos-source.tar.gz" \
+            HEAD
+          cp packaging/macos/README-macOS.md dist-release/README-macOS.md
+          ls -lh dist-release/
+
+      - name: Upload macOS source artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-source
+          path: dist-release/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Checksums & Publish GitHub Release
+    runs-on: ubuntu-22.04
+    needs: [linux-appimage, windows-nsis, macos-source]
+    timeout-minutes: 15
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      - name: Generate and verify SHA256SUMS.txt
+        run: |
+          cd dist-release
+          sha256sum Agemir-Assistant-* README-macOS.md > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload SHA256SUMS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-checksums
+          path: dist-release/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (tag pushes only)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          generate_release_notes: true
+          files: dist-release/*

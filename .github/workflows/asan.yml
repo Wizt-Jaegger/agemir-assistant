@@ -1,0 +1,72 @@
+name: ASan
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+  push:
+    paths:
+      - "crates/emi-llm/**"
+      - "crates/emi-speech/**"
+      - "crates/emi-platform/**"
+      - ".github/workflows/asan.yml"
+  pull_request:
+    paths:
+      - "crates/emi-llm/**"
+      - "crates/emi-speech/**"
+      - "crates/emi-platform/**"
+      - ".github/workflows/asan.yml"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  asan-linux:
+    name: AddressSanitizer (Linux nightly)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install matching Clang/LLVM & native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            cmake \
+            clang \
+            llvm \
+            libclang-dev \
+            pkg-config \
+            libasound2-dev \
+            libpipewire-0.3-dev \
+            libspeechd-dev
+          clang --version
+
+      - name: Install nightly Rust toolchain with rust-src
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: asan-nightly
+
+      - name: Run ASan on FFI crates (emi-llm llama + emi-speech)
+        env:
+          CC: clang
+          CXX: clang++
+          CFLAGS: "-fsanitize=address -fno-omit-frame-pointer"
+          CXXFLAGS: "-fsanitize=address -fno-omit-frame-pointer"
+          LDFLAGS: "-fsanitize=address"
+          RUSTFLAGS: "-Zsanitizer=address"
+          ASAN_OPTIONS: "detect_leaks=1:halt_on_error=1:symbolize=1"
+          LSAN_OPTIONS: "detect_leaks=1"
+        run: |
+          # Note: sherpa-onnx prebuilt static archives are compiled without -fsanitize=address;
+          # run ASan on emi-llm (--features llama, built from source with Clang above) and emi-speech.
+          cargo +nightly test -Zbuild-std --target x86_64-unknown-linux-gnu -p emi-llm --features llama
+          cargo +nightly test -Zbuild-std --target x86_64-unknown-linux-gnu -p emi-speech
