@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/emi-core", "crates/emi-platform"]
+members = ["crates/emi-core", "crates/emi-platform", "crates/emi-llm"]
 
 [workspace.package]
 version = "0.1.0"

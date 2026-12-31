@@ -1,0 +1,21 @@
+[package]
+name = "emi-llm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Unified LLM provider layer (HTTP APIs and CPU-only llama-cpp-2) for Agemir Assistant (Emi)"
+
+[features]
+default = []
+llama = ["dep:llama-cpp-2"]
+
+[dependencies]
+emi-core = { path = "../emi-core" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "blocking"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+llama-cpp-2 = { version = "0.1.161", optional = true, default-features = false, features = ["common", "sampler"] }
+
+[lints]
+workspace = true
