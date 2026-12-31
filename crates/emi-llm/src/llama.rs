@@ -141,7 +141,8 @@ impl LlamaProvider {
             .map_err(|err| ModelError::new(format!("failed to create llama context: {err}")))?;
 
         let vocab = self.model.vocab();
-        let prompt_tokens = vocab.tokenize(prompt.as_bytes(), true, true);
+        let mut prompt_tokens = vocab.tokenize(prompt.as_bytes(), true, true);
+        dedup_leading_bos(&mut prompt_tokens, vocab.bos(), vocab.should_add_bos());
         if prompt_tokens.is_empty() {
             return Err(ModelError::new("tokenized prompt is empty"));
         }
@@ -254,6 +255,12 @@ fn apply_no_think_guard(template: &str, user: &str) -> String {
     }
 }
 
+fn dedup_leading_bos<T: PartialEq>(tokens: &mut Vec<T>, bos: T, should_add_bos: bool) {
+    if should_add_bos && tokens.len() >= 2 && tokens[0] == bos && tokens[1] == bos {
+        tokens.remove(0);
+    }
+}
+
 fn close_unclosed_think_prefix(mut prompt: String) -> String {
     if prompt.trim_end().ends_with("<think>") {
         if !prompt.ends_with('\n') {
@@ -262,4 +269,28 @@ fn close_unclosed_think_prefix(mut prompt: String) -> String {
         prompt.push_str("</think>\n");
     }
     prompt
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dedup_leading_bos;
+
+    #[test]
+    fn dedup_leading_bos_handles_double_single_non_bos_and_disabled() {
+        let mut double_bos = vec![1, 1, 2, 3];
+        dedup_leading_bos(&mut double_bos, 1, true);
+        assert_eq!(double_bos, vec![1, 2, 3]);
+
+        let mut single_bos = vec![1, 2, 3];
+        dedup_leading_bos(&mut single_bos, 1, true);
+        assert_eq!(single_bos, vec![1, 2, 3]);
+
+        let mut non_bos = vec![5, 5, 2];
+        dedup_leading_bos(&mut non_bos, 1, true);
+        assert_eq!(non_bos, vec![5, 5, 2]);
+
+        let mut disabled = vec![1, 1, 2];
+        dedup_leading_bos(&mut disabled, 1, false);
+        assert_eq!(disabled, vec![1, 1, 2]);
+    }
 }
