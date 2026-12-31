@@ -65,7 +65,7 @@ Process 1: agemir-assistant (Tauri 2 listener / tray / UI — never loads an LLM
 
 Release artifacts (tagged `v*`) are produced via `.github/workflows/release.yml`:
 
-- **Linux:** `Agemir-Assistant-<ver>-x86_64.AppImage` (built on `ubuntu-22.04` for glibc `2.35` baseline + WebKitGTK `4.1`)
+- **Linux:** `Agemir-Assistant-<ver>-x86_64.AppImage` — runs on **any modern x86_64 Linux distro** (Fedora, Ubuntu 22.04+, Debian 12+, Arch, openSUSE, Linux Mint, etc.). It is intentionally built against a conservative `glibc 2.35+` baseline (with WebKitGTK `4.1` bundled) so a single binary works on both brand-new distros (such as Fedora 45) and older ones without `GLIBC_* not found` errors (requires `libfuse2` or `APPIMAGE_EXTRACT_AND_RUN=1`).
 - **Windows:** `Agemir-Assistant-<ver>-x86_64-setup.exe` (NSIS installer, MSVC, `embedBootstrapper` WebView2, `bundleVCRuntime: true`)
 - **macOS:** `Agemir-Assistant-<ver>-macos-source.tar.gz` + `README-macOS.md` *(no prebuilt `.dmg` in v1 — see [packaging/macos/README-macOS.md](packaging/macos/README-macOS.md))*
 - **Integrity:** Verify downloads against `SHA256SUMS.txt`.
@@ -73,7 +73,9 @@ Release artifacts (tagged `v*`) are produced via `.github/workflows/release.yml`
 #### Build Prerequisites
 
 - Rust `>= 1.92` (`rustfmt`, `clippy`), Node.js `22+`, CMake, Clang / `libclang`
-- **Linux (Ubuntu 22.04 baseline):** `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `libasound2-dev`, `libpipewire-0.3-dev`, `librsvg2-dev`, `libxdo-dev`, `libssl-dev`, `libspeechd-dev` (for `--features os-tts`), `cmake`, `clang`, `libclang-dev`
+- **Linux:**
+  - **Fedora:** `cmake`, `clang`, `clang-devel`, `webkit2gtk4.1-devel`, `libayatana-appindicator-gtk3-devel`, `alsa-lib-devel`, `pipewire-devel`, `librsvg2-devel`, `libxdo-devel`, `openssl-devel`, `speech-dispatcher-devel` (for `--features os-tts`)
+  - **Debian / Ubuntu:** `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `libasound2-dev`, `libpipewire-0.3-dev`, `librsvg2-dev`, `libxdo-dev`, `libssl-dev`, `libspeechd-dev` (for `--features os-tts`), `cmake`, `clang`, `libclang-dev`
 - **Windows 10 x64:** MSVC Build Tools, CMake, LLVM (`LIBCLANG_PATH=C:\Program Files\LLVM\bin`)
 
 #### Build & Stage Steps
@@ -179,7 +181,7 @@ AddressSanitizer checks run via `.github/workflows/asan.yml` on Linux nightly (`
 
 ### Descargas, compilación y Wayland
 
-- **Linux:** `Agemir-Assistant-<ver>-x86_64.AppImage` (`ubuntu-22.04`, glibc `2.35`, WebKitGTK `4.1`). En Wayland, el binario activa automáticamente `WEBKIT_DISABLE_DMABUF_RENDERER=1` si no está definido. Como los atajos globales de `tauri-plugin-global-shortcut` aún no funcionan en Wayland nativo, asigna atajos del compositor a `agemir-assistant --mute`, `--kill` o `--settings`. En GNOME estándar, instala la extensión *AppIndicator and KStatusNotifierItem Support*.
+- **Linux:** `Agemir-Assistant-<ver>-x86_64.AppImage` — funciona en **cualquier distro Linux x86_64 moderna** (Fedora, Ubuntu 22.04+, Debian 12+, Arch, openSUSE, Linux Mint, etc.). Se compila adrede sobre una base conservadora de `glibc 2.35+` (con WebKitGTK `4.1` empaquetado) para que un mismo binario corra tanto en distros muy recientes (como Fedora 45) como en versiones anteriores sin errores de `GLIBC_*` (requiere `libfuse2` o `APPIMAGE_EXTRACT_AND_RUN=1`). En Wayland, el binario activa automáticamente `WEBKIT_DISABLE_DMABUF_RENDERER=1` si no está definido. Como los atajos globales de `tauri-plugin-global-shortcut` aún no funcionan en Wayland nativo, asigna atajos del compositor a `agemir-assistant --mute`, `--kill` o `--settings`. En GNOME estándar, instala la extensión *AppIndicator and KStatusNotifierItem Support*.
 - **Windows:** `Agemir-Assistant-<ver>-x86_64-setup.exe` (NSIS, MSVC, WebView2 `embedBootstrapper`, `bundleVCRuntime: true`).
 - **macOS:** Solo tarball fuente `Agemir-Assistant-<ver>-macos-source.tar.gz` sin `.dmg` precompilado en v1; ver [packaging/macos/README-macOS.md](packaging/macos/README-macOS.md).
 - **Integridad:** Verifica los binarios con `SHA256SUMS.txt`.

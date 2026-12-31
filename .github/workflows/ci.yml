@@ -213,7 +213,20 @@ jobs:
           if (-not $driver -or ($wv2Major -and $drvMajor -ne $wv2Major)) {
             Write-Host "Driver major '$drvMajor' != WebView2 major '$wv2Major'; downloading matching msedgedriver..."
             $urlBase = 'https://msedgedriver.microsoft.com'
-            $targetVer = (Invoke-RestMethod "$urlBase/LATEST_RELEASE_${wv2Major}_WINDOWS").Trim()
+            $resp = Invoke-WebRequest -Uri "$urlBase/LATEST_RELEASE_${wv2Major}_WINDOWS"
+            $bytes = $resp.RawContentStream.ToArray()
+            if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
+              $targetVer = [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+            } elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) {
+              $targetVer = [System.Text.Encoding]::BigEndianUnicode.GetString($bytes, 2, $bytes.Length - 2)
+            } else {
+              $targetVer = [System.Text.Encoding]::UTF8.GetString($bytes)
+            }
+            $targetVer = ($targetVer -replace "`0", '').Trim([char]0xFEFF).Trim()
+            if ($targetVer -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+              Write-Host "Unexpected LATEST_RELEASE payload '$targetVer'; falling back to installed WebView2 version $wv2Ver"
+              $targetVer = $wv2Ver
+            }
             Write-Host "Resolved msedgedriver version: $targetVer"
             $zipPath = Join-Path $env:RUNNER_TEMP 'edgedriver_win64.zip'
             $extractDir = Join-Path $env:RUNNER_TEMP 'edgedriver'
