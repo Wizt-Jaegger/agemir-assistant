@@ -1,0 +1,27 @@
+[package]
+name = "emi-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Headless CLI for Agemir Assistant (Emi): ask, simulate, bench, and enroll"
+
+[features]
+default = []
+llama = ["emi-llm/llama"]
+sherpa = ["emi-speech/sherpa"]
+
+[dependencies]
+emi-core = { path = "../emi-core" }
+emi-llm = { path = "../emi-llm" }
+emi-platform = { path = "../emi-platform" }
+emi-speech = { path = "../emi-speech" }
+dirs = "7"
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+hound = "3"
+
+[lints]
+workspace = true

@@ -703,6 +703,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "emi-agent"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "emi-core",
+ "emi-llm",
+ "emi-platform",
+ "serde_json",
+]
+
+[[package]]
+name = "emi-cli"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "emi-core",
+ "emi-llm",
+ "emi-platform",
+ "emi-speech",
+ "hound",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "emi-core"
 version = "0.1.0"
 dependencies = [

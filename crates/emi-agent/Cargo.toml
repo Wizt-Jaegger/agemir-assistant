@@ -1,0 +1,21 @@
+[package]
+name = "emi-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Ephemeral per-request JSONL sidecar binary for Agemir Assistant (Emi)"
+
+[features]
+default = ["llama"]
+llama = ["emi-llm/llama"]
+
+[dependencies]
+emi-core = { path = "../emi-core" }
+emi-llm = { path = "../emi-llm" }
+emi-platform = { path = "../emi-platform" }
+dirs = "7"
+serde_json = "1"
+
+[lints]
+workspace = true
