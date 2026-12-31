@@ -15,8 +15,9 @@ hex = "0.4"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 dirs = "7"
 uuid = { version = "1", features = ["v4"] }
-jiff = { version = "0.2", default-features = false, features = ["std"] }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 regex = "1"
+jsonschema = { version = "0.67", default-features = false }
 
 [lints]
 workspace = true
