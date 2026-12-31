@@ -195,6 +195,12 @@ impl DesktopBackend for LinuxPlatform {
     }
 
     fn open_folder(&self, path: &Path) -> Result<String, BackendError> {
+        if !path.is_dir() {
+            return Err(BackendError::new(format!(
+                "path is not a directory: {}",
+                path.display()
+            )));
+        }
         open::that_detached(path).map_err(|err| {
             BackendError::new(format!("failed to open folder '{}': {err}", path.display()))
         })?;

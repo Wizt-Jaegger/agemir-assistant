@@ -54,6 +54,22 @@ impl MprisPlayerInfo {
     }
 }
 
+/// Selects the index of the best matching player for `target`, filtering out ghost/empty nodes.
+///
+/// For [`MediaPlayerTarget::Auto`], prefers `Playing` > Spotify > active browser media.
+pub fn select_mpris_player_index(
+    players: &[MprisPlayerInfo],
+    target: MediaPlayerTarget,
+) -> Option<usize> {
+    players
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !is_ghost_node(p))
+        .filter_map(|(idx, p)| score_player(p, target).map(|score| (score, idx)))
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, idx)| idx)
+}
+
 /// Selects the best matching player for `target`, filtering out ghost/empty nodes.
 ///
 /// For [`MediaPlayerTarget::Auto`], prefers `Playing` > Spotify > active browser media.
@@ -61,12 +77,7 @@ pub fn select_mpris_player(
     players: &[MprisPlayerInfo],
     target: MediaPlayerTarget,
 ) -> Option<&MprisPlayerInfo> {
-    players
-        .iter()
-        .filter(|p| !is_ghost_node(p))
-        .filter_map(|p| score_player(p, target).map(|score| (score, p)))
-        .max_by_key(|(score, _)| *score)
-        .map(|(_, p)| p)
+    select_mpris_player_index(players, target).map(|idx| &players[idx])
 }
 
 fn is_ghost_node(player: &MprisPlayerInfo) -> bool {

@@ -5,7 +5,8 @@ use emi_core::{
     CliOutput, DesktopBackend, InstalledApp, MediaAction, MediaPlayerTarget, RunningApp,
 };
 use emi_platform::{
-    probe_path, run_cli_direct, select_mpris_player, MockCall, MockPlatform, MprisPlayerInfo,
+    probe_path, run_cli_direct, select_mpris_player, select_mpris_player_index, MockCall,
+    MockPlatform, MprisPlayerInfo,
 };
 
 #[test]
@@ -15,12 +16,16 @@ fn test_cli_exec_no_shell_injection_and_timeout() {
     #[cfg(unix)]
     let (program, args) = ("echo", vec!["; echo pwned".to_string()]);
     #[cfg(windows)]
+    let temp_script = cwd.join(format!("emi-echo-{}.ps1", std::process::id()));
+    #[cfg(windows)]
+    std::fs::write(&temp_script, "param($x) Write-Output $x\n").expect("write temp ps1");
+    #[cfg(windows)]
     let (program, args) = (
         "powershell",
         vec![
             "-NoProfile".to_string(),
-            "-Command".to_string(),
-            "Write-Output $args[0]".to_string(),
+            "-File".to_string(),
+            temp_script.display().to_string(),
             "; echo pwned".to_string(),
         ],
     );
@@ -28,6 +33,8 @@ fn test_cli_exec_no_shell_injection_and_timeout() {
     assert!(probe_path(program).is_some(), "expected {program} on PATH");
     let out = run_cli_direct(program, &args, &cwd, Duration::from_secs(5))
         .expect("direct echo should succeed");
+    #[cfg(windows)]
+    let _ = std::fs::remove_file(&temp_script);
     assert_eq!(out.exit_code, Some(0));
     assert_eq!(out.stdout.trim(), "; echo pwned");
     assert!(out.stderr.is_empty());
@@ -306,4 +313,58 @@ fn test_mock_platform_records_all_actions() {
             cwd: dir
         }
     );
+}
+
+#[test]
+fn test_mpris_player_selection_index_matches_tie_break() {
+    let tied = vec![
+        MprisPlayerInfo {
+            bus_name: "org.mpris.MediaPlayer2.spotify".to_string(),
+            identity: "Spotify".to_string(),
+            playback_status: "Playing".to_string(),
+            title: "Same Track".to_string(),
+            artist: "Same Artist".to_string(),
+        },
+        MprisPlayerInfo {
+            bus_name: "org.mpris.MediaPlayer2.spotify".to_string(),
+            identity: "Spotify".to_string(),
+            playback_status: "Playing".to_string(),
+            title: "Same Track".to_string(),
+            artist: "Same Artist".to_string(),
+        },
+    ];
+    let idx = select_mpris_player_index(&tied, MediaPlayerTarget::Auto).expect("tie idx");
+    assert_eq!(idx, 1);
+    assert_eq!(
+        select_mpris_player(&tied, MediaPlayerTarget::Auto),
+        Some(&tied[idx])
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn test_open_folder_rejects_regular_file() {
+    use emi_platform::linux::LinuxPlatform;
+    use std::fs;
+
+    let unique = format!(
+        "emi-open-folder-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos()
+    );
+    let file_path = std::env::temp_dir().join(unique);
+    fs::write(&file_path, "not a directory").expect("write temp file");
+
+    let err = LinuxPlatform::new()
+        .open_folder(&file_path)
+        .expect_err("open_folder must reject a regular file");
+    assert!(
+        err.to_string().contains("not a directory"),
+        "unexpected error: {err}"
+    );
+
+    let _ = fs::remove_file(&file_path);
 }

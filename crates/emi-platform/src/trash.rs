@@ -234,14 +234,21 @@ pub fn move_to_trash_native(path: &Path) -> Result<PathBuf, PlatformError> {
         SHFILEOPSTRUCTW,
     };
 
-    if !path.exists() {
+    if let Err(err) = std::fs::symlink_metadata(path) {
         return Err(PlatformError::new(format!(
-            "cannot trash non-existent path '{}'",
+            "cannot access '{}' to trash: {err}",
             path.display()
         )));
     }
 
-    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let abs_path = std::path::absolute(path).map_err(|err| {
+        PlatformError::new(format!(
+            "failed to absolutize path '{}': {err}",
+            path.display()
+        ))
+    })?;
+
+    let mut wide: Vec<u16> = abs_path.as_os_str().encode_wide().collect();
     wide.push(0);
     wide.push(0);
 
@@ -258,11 +265,11 @@ pub fn move_to_trash_native(path: &Path) -> Result<PathBuf, PlatformError> {
     if rc != 0 || op.fAnyOperationsAborted.as_bool() {
         return Err(PlatformError::new(format!(
             "SHFileOperationW failed for '{}' (code {rc}, aborted={})",
-            path.display(),
+            abs_path.display(),
             op.fAnyOperationsAborted.as_bool()
         )));
     }
-    Ok(path.to_path_buf())
+    Ok(abs_path)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]

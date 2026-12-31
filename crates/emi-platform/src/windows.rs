@@ -14,7 +14,7 @@ use emi_core::{
     BackendError, CliOutput, DesktopBackend, InstalledApp, MediaAction, MediaPlayerTarget,
     RunningApp,
 };
-use windows::core::{Interface, PCWSTR};
+use windows::core::PCWSTR;
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus,
@@ -23,8 +23,7 @@ use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WAIT_OBJECT_0, WPARA
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_ALL,
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, STGM_READ,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -32,13 +31,13 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::Threading::{
     OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
-use windows::Win32::UI::Shell::{IShellLinkW, ShellExecuteW, ShellLink};
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowThreadProcessId, PostMessageW, SW_SHOWNORMAL, WM_CLOSE,
 };
 
 use crate::cli_exec::{probe_path, run_cli_direct, run_cli_direct_capped};
-use crate::mpris::{select_mpris_player, MprisPlayerInfo};
+use crate::mpris::{select_mpris_player_index, MprisPlayerInfo};
 use crate::trash::move_to_trash_native;
 use crate::{find_files_bounded, is_allowed_open_url, spawn_detached};
 
@@ -97,9 +96,9 @@ impl DesktopBackend for WindowsPlatform {
 
         let needle = query.to_ascii_lowercase();
         if let Some(lnk) = find_start_menu_shortcut(&needle) {
-            let target = resolve_shortcut_target(&lnk).unwrap_or(lnk);
-            shell_execute_open(&target.display().to_string())?;
-            return Ok(format!("Launched {}", target.display()));
+            // Pass the `.lnk` itself to ShellExecuteW so CLI arguments and working dir are preserved.
+            shell_execute_open_path(&lnk)?;
+            return Ok(format!("Launched {}", lnk.display()));
         }
 
         if let Some(aumid) = find_appx_aumid(&needle) {
@@ -149,29 +148,38 @@ impl DesktopBackend for WindowsPlatform {
             post_wm_close_to_pid(*pid);
         }
 
-        if !force {
-            let deadline = Instant::now() + GRACEFUL_CLOSE_WAIT;
-            while Instant::now() < deadline {
-                if pids.iter().all(|pid| !is_pid_running(*pid)) {
-                    return Ok(format!("Closed {} process(es) for '{name}'", pids.len()));
-                }
-                thread::sleep(Duration::from_millis(50));
+        let deadline = Instant::now() + GRACEFUL_CLOSE_WAIT;
+        while Instant::now() < deadline {
+            if pids.iter().all(|pid| !is_pid_running(*pid)) {
+                return Ok(format!("Closed {} process(es) for '{name}'", pids.len()));
             }
+            thread::sleep(Duration::from_millis(50));
+        }
+
+        if !force {
             return Ok(format!(
                 "Sent WM_CLOSE to {} process(es) for '{name}'",
                 pids.len()
             ));
         }
 
+        let still_running: Vec<u32> = pids
+            .into_iter()
+            .filter(|pid| is_pid_running(*pid))
+            .collect();
+        if still_running.is_empty() {
+            return Ok(format!("Closed process(es) for '{name}' gracefully"));
+        }
+
         let mut terminated = 0usize;
-        for pid in &pids {
+        for pid in &still_running {
             if terminate_pid(*pid) {
                 terminated += 1;
             }
         }
         Ok(format!(
             "Force-closed {terminated}/{} process(es) for '{name}'",
-            pids.len()
+            still_running.len()
         ))
     }
 
@@ -264,26 +272,13 @@ impl DesktopBackend for WindowsPlatform {
     }
 
     fn open_folder(&self, path: &Path) -> Result<String, BackendError> {
-        let wide = path_to_wide_null(path);
-        let op = to_wide_null("open");
-        // SAFETY: Null-terminated UTF-16 buffers live for the duration of ShellExecuteW.
-        let rc = unsafe {
-            ShellExecuteW(
-                None,
-                PCWSTR::from_raw(op.as_ptr()),
-                PCWSTR::from_raw(wide.as_ptr()),
-                PCWSTR::null(),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        if (rc.0 as isize) <= 32 {
+        if !path.is_dir() {
             return Err(BackendError::new(format!(
-                "ShellExecuteW failed for folder '{}' (code {})",
-                path.display(),
-                rc.0 as isize
+                "path is not a directory: {}",
+                path.display()
             )));
         }
+        shell_execute_open_path(path)?;
         Ok(format!("Opened folder {}", path.display()))
     }
 
@@ -342,15 +337,14 @@ impl DesktopBackend for WindowsPlatform {
     }
 }
 
-fn shell_execute_open(target: &str) -> Result<(), BackendError> {
+fn shell_execute_open_wide(target_wide: &[u16], label: &str) -> Result<(), BackendError> {
     let op = to_wide_null("open");
-    let file = to_wide_null(target);
     // SAFETY: Null-terminated UTF-16 buffers outlive ShellExecuteW.
     let rc = unsafe {
         ShellExecuteW(
             None,
             PCWSTR::from_raw(op.as_ptr()),
-            PCWSTR::from_raw(file.as_ptr()),
+            PCWSTR::from_raw(target_wide.as_ptr()),
             PCWSTR::null(),
             PCWSTR::null(),
             SW_SHOWNORMAL,
@@ -358,11 +352,21 @@ fn shell_execute_open(target: &str) -> Result<(), BackendError> {
     };
     if (rc.0 as isize) <= 32 {
         return Err(BackendError::new(format!(
-            "ShellExecuteW failed for '{target}' (code {})",
+            "ShellExecuteW failed for '{label}' (code {})",
             rc.0 as isize
         )));
     }
     Ok(())
+}
+
+fn shell_execute_open(target: &str) -> Result<(), BackendError> {
+    let file = to_wide_null(target);
+    shell_execute_open_wide(&file, target)
+}
+
+fn shell_execute_open_path(path: &Path) -> Result<(), BackendError> {
+    let file = path_to_wide_null(path);
+    shell_execute_open_wide(&file, &path.display().to_string())
 }
 
 fn with_endpoint_volume<F, T>(f: F) -> Result<T, BackendError>
@@ -445,22 +449,14 @@ fn gsmtc_media_control(
         handle_list.push(session);
     }
 
-    let Some(selected) = select_mpris_player(&infos, target) else {
+    let Some(idx) = select_mpris_player_index(&infos, target) else {
         return Err(BackendError::new("no active Windows media session found"));
     };
+    let selected = &infos[idx];
     if action == MediaAction::NowPlaying {
         return Ok(selected.format_now_playing());
     }
 
-    let idx = infos
-        .iter()
-        .position(|p| {
-            p.bus_name == selected.bus_name
-                && p.playback_status == selected.playback_status
-                && p.title == selected.title
-                && p.artist == selected.artist
-        })
-        .ok_or_else(|| BackendError::new("selected GSMTC session disappeared"))?;
     let session = &handle_list[idx];
     let ok = match action {
         MediaAction::PlayPause => session.TryTogglePlayPauseAsync().and_then(|op| op.join()),
@@ -527,24 +523,6 @@ fn find_start_menu_shortcut(needle_lower: &str) -> Option<PathBuf> {
         }
     }
     partial
-}
-
-fn resolve_shortcut_target(lnk_path: &Path) -> Option<PathBuf> {
-    let _com = ComGuard::init_mta();
-    // SAFETY: COM is initialized; ShellLink implements IShellLinkW and IPersistFile.
-    let link: IShellLinkW =
-        unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
-    let persist: IPersistFile = link.cast().ok()?;
-    let wide = path_to_wide_null(lnk_path);
-    unsafe { persist.Load(PCWSTR::from_raw(wide.as_ptr()), STGM_READ) }.ok()?;
-
-    let mut buf = [0u16; 260];
-    unsafe { link.GetPath(&mut buf, std::ptr::null_mut(), 0) }.ok()?;
-    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    if end == 0 {
-        return None;
-    }
-    Some(PathBuf::from(String::from_utf16_lossy(&buf[..end])))
 }
 
 fn list_appx_apps() -> Vec<InstalledApp> {

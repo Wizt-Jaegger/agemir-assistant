@@ -20,7 +20,7 @@ use emi_core::{is_http_or_https_url, BackendError, DesktopBackend};
 
 pub use cli_exec::{probe_path, run_cli_direct};
 pub use mock::{MockCall, MockPlatform};
-pub use mpris::{select_mpris_player, MprisPlayerInfo};
+pub use mpris::{select_mpris_player, select_mpris_player_index, MprisPlayerInfo};
 pub use trash::move_to_trash_native;
 
 #[cfg(target_os = "linux")]
