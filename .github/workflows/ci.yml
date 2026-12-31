@@ -183,21 +183,53 @@ jobs:
             "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
           }
 
-      - name: Resolve msedgedriver.exe on Windows
+      - name: Resolve matching msedgedriver.exe on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $wv2Key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $wv2Ver = $null
+          if (Test-Path $wv2Key) {
+            $wv2Ver = (Get-ItemProperty $wv2Key -Name pv -ErrorAction SilentlyContinue).pv
+          }
+          Write-Host "Installed WebView2 Runtime version: $wv2Ver"
+
+          $driver = $null
           if ($env:EDGEWEBDRIVER -and (Test-Path (Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'))) {
             $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
-            "EMI_NATIVE_DRIVER=$driver" >> $env:GITHUB_ENV
-            Write-Host "Using EDGEWEBDRIVER: $driver"
           } elseif (Get-Command msedgedriver.exe -ErrorAction SilentlyContinue) {
             $driver = (Get-Command msedgedriver.exe).Source
-            "EMI_NATIVE_DRIVER=$driver" >> $env:GITHUB_ENV
-            Write-Host "Using PATH msedgedriver.exe: $driver"
-          } else {
-            throw 'msedgedriver.exe not found on runner'
           }
+
+          $driverVer = $null
+          if ($driver) {
+            $driverVer = (& $driver --version 2>$null) -replace '^Microsoft Edge WebDriver\s+(\S+).*$', '$1'
+            Write-Host "Pre-installed msedgedriver: $driver ($driverVer)"
+          }
+
+          $wv2Major = if ($wv2Ver) { ($wv2Ver -split '\.')[0] } else { '' }
+          $drvMajor = if ($driverVer) { ($driverVer -split '\.')[0] } else { '' }
+
+          if (-not $driver -or ($wv2Major -and $drvMajor -ne $wv2Major)) {
+            Write-Host "Driver major '$drvMajor' != WebView2 major '$wv2Major'; downloading matching msedgedriver..."
+            $urlBase = 'https://msedgedriver.microsoft.com'
+            $targetVer = (Invoke-RestMethod "$urlBase/LATEST_RELEASE_${wv2Major}_WINDOWS").Trim()
+            Write-Host "Resolved msedgedriver version: $targetVer"
+            $zipPath = Join-Path $env:RUNNER_TEMP 'edgedriver_win64.zip'
+            $extractDir = Join-Path $env:RUNNER_TEMP 'edgedriver'
+            Invoke-WebRequest -Uri "$urlBase/$targetVer/edgedriver_win64.zip" -OutFile $zipPath
+            if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
+            Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+            $driver = Join-Path $extractDir 'msedgedriver.exe'
+            Write-Host "Downloaded matching msedgedriver: $driver ($(& $driver --version))"
+          }
+
+          $wv2Data = Join-Path $env:RUNNER_TEMP 'wv2-e2e'
+          New-Item -ItemType Directory -Force -Path $wv2Data | Out-Null
+          "EMI_NATIVE_DRIVER=$driver" >> $env:GITHUB_ENV
+          "WEBVIEW2_USER_DATA_FOLDER=$wv2Data" >> $env:GITHUB_ENV
+          Write-Host "Using EMI_NATIVE_DRIVER=$driver"
+          Write-Host "Using WEBVIEW2_USER_DATA_FOLDER=$wv2Data"
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
