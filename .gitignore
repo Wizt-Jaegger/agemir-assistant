@@ -8,3 +8,4 @@ dist/
 .worktrees/
 app/src-tauri/binaries/
 app/src-tauri/gen/
+dist-release/

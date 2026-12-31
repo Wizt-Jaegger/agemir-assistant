@@ -56,13 +56,14 @@ BIN_DIR="${REPO_ROOT}/app/src-tauri/binaries"
 DEST="${BIN_DIR}/emi-agent-${TARGET_TRIPLE}"
 
 CARGO_ARGS=(build -p emi-agent)
-TARGET_DIR="${REPO_ROOT}/target/${PROFILE}"
+TARGET_ROOT="${CARGO_TARGET_DIR:-${REPO_ROOT}/target}"
+TARGET_DIR="${TARGET_ROOT}/${PROFILE}"
 if [[ "${PROFILE}" == "release" ]]; then
   CARGO_ARGS+=(--release)
 fi
 if [[ "${TARGET_TRIPLE}" != "$(rustc --print host-tuple)" ]]; then
   CARGO_ARGS+=(--target "${TARGET_TRIPLE}")
-  TARGET_DIR="${REPO_ROOT}/target/${TARGET_TRIPLE}/${PROFILE}"
+  TARGET_DIR="${TARGET_ROOT}/${TARGET_TRIPLE}/${PROFILE}"
 fi
 
 SRC="${TARGET_DIR}/emi-agent"
@@ -71,7 +72,7 @@ echo "==> Cleaning stale emi-agent sidecar caches (tauri#15134)"
 mkdir -p "${BIN_DIR}"
 rm -f "${BIN_DIR}"/emi-agent-*
 rm -f "${SRC}"
-rm -f "${REPO_ROOT}/target/release/emi-agent"
+rm -f "${TARGET_ROOT}/release/emi-agent"
 
 echo "==> Building emi-agent (profile=${PROFILE}, target=${TARGET_TRIPLE})"
 (cd "${REPO_ROOT}" && cargo "${CARGO_ARGS[@]}")

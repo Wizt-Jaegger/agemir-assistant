@@ -1,7 +1,5 @@
 {
   "bundle": {
-    "resources": {
-      "binaries/msvc_dlls/*.dll": "."
-    }
+    "resources": {}
   }
 }
