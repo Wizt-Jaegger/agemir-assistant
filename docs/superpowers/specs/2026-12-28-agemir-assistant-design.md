@@ -1,7 +1,7 @@
 # Agemir Assistant ("Emi") — Design Specification
 
 **Date:** 2026-12-28
-**Status:** Draft — pending builder check and user approval
+**Status:** Approved (2026-12-30 — user approved with recommended defaults)
 **Scope:** Always-on local voice listener, wake-phrase enrollment without training, short-lived single-task `emi-agent` sidecar with embedded `llama.cpp`, cross-platform desktop control (Windows 10 + Linux), Markdown memory, Tauri 2 + Svelte 5 UI, CI/release packaging
 **Research basis:** [docs/research/2026-12-28-stack-research.md](../../research/2026-12-28-stack-research.md)
 **Prior art:** Agemir (`Wizt-Jaegger/agemir`, `docs/superpowers/specs/2026-12-27-layered-pipeline-and-providers-design.md`)
@@ -31,14 +31,14 @@ It builds on lessons proven in **Agemir** (structured schema-validated outputs, 
 4. **Spoken Jarvis-style UX + 8 s follow-up window:** Spoken replies (TTS) are primary; after Emi finishes speaking, it listens 8 s without requiring the wake word. A follow-up spawns a **new** one-task agent receiving only the previous exchange (request + reply) **[User decision]**.
 5. **Everyday-first app control (Win 10 + Linux):** Priority order: (1) Browser, (2) Spotify, (3) YouTube Music, (4) File Manager, (5) VS Code **[User decision]**, plus safe generic app launch/close, volume, and confirmation-gated `run_cli`.
 6. **Hardware-aware first run:** First-run benchmark tests RAM, CPU cores, Vulkan GPU availability, and quick inference speed, picks a model tier, warns that local mode may be slow/imperfect, and recommends a cloud provider if nothing useful fits **[User decision]**.
-7. **Bilingual EN / ES setting:** Active language setting (English or Spanish) drives STT language, system prompts, confirmation words (`yes`/`no` vs `sí`/`no`), and TTS voice **[User decision]**.
+7. **Bilingual EN / ES setting:** Active language setting (English or Spanish) drives STT language, system prompts, confirmation words (`yes`/`no` vs `sí`/`no`), TTS voice, desktop UI chrome (wizard, settings, confirmation popup, orb), and tray menu strings **[User decision — approved 2026-12-30]**.
 8. **Optional Ollama & cloud providers (opt-in only):** Local Ollama `/api/chat`, OpenAI-compatible, Google Gemini Interactions API, and Anthropic Messages API remain available behind explicit consent **[User decision / Author call]**.
 9. **100% offline deterministic testability:** Full simulation pipeline (WAV input, `MockProvider`, mock `Platform`), UI unit tests (Vitest), and cross-platform E2E tests (`tauri-driver` + WebdriverIO) with zero live cloud calls or microphone required **[Author call]**.
 
 ### Non-Goals
 - No always-open chat window or long-running multi-turn chat sessions **[User decision]**.
 - No bundled Ollama server sidecar (too heavy at 1–2+ GB, port `11434` clashes, redundant daemon) **[Author call]**.
-- No deep browser tab/DOM control via CDP in v1 (blocked on default profile by Chrome 136+, Edge, Brave — see §9) **[Author call]**.
+- No deep browser tab/DOM control via CDP in v1 (blocked on default profile by Chrome 136+, Edge, Brave — see stack research R3) **[Author call]**.
 - No Spotify Web API OAuth integration in v1 (requires Premium + developer OAuth setup) **[Author call]**.
 - No telemetry, usage analytics, or cloud sync **[User decision]**.
 - No macOS prebuilt `.dmg` in v1 (source tarball + `README-macOS.md` only, matching Agemir) **[Author call]**.
@@ -48,7 +48,7 @@ It builds on lessons proven in **Agemir** (structured schema-validated outputs, 
 - Never execute model-generated shell strings directly (`sh -c`, `cmd /c`, `powershell -c`) — every action uses typed, JSON-schema-validated tools **[User decision]**.
 - Never write raw microphone audio to disk by default **[Author call]**.
 - Never leak API keys, tokens, passwords, or card numbers into `argv`, logs, `audit.jsonl`, memory files, error buffers, or UI getters **[User decision / Agemir rule]**.
-- Never introduce GPL-3.0 code (such as `espeak-ng` or `piper1-gpl`) into the MIT-licensed app binary without explicit user approval (see §9) **[Author call]**.
+- Never introduce GPL-3.0 code (such as `espeak-ng` or `piper1-gpl`) into the MIT-licensed app binary **[User decision — approved 2026-12-30]**.
 - Never silently push to GitHub or publish releases without user confirmation **[User decision]**.
 
 ---
@@ -56,7 +56,7 @@ It builds on lessons proven in **Agemir** (structured schema-validated outputs, 
 ## 3. Constraints
 
 - **Target OSes:** Windows 10 22H2 x64 (MSVC toolchain) and Linux x86_64 (AppImage built on `ubuntu-22.04` for glibc `2.35` baseline + WebKitGTK `4.1`). Both are first-class in CI from day one **[User decision]**.
-- **License target:** MIT (matching Agemir). Dependency licensing enforced by `cargo-deny` (`MIT`, `Apache-2.0`, `BSD-*`, `ISC`, `Unlicense`, `MPL-2.0` noted/reviewed). Model weights carry their own manifest license (Apache-2.0/MIT for LLMs; OpenRAIL-M / CC-BY-4.0 / OS-provided flagged in §9) **[Author call]**.
+- **License target:** MIT (matching Agemir). Dependency licensing enforced by `cargo-deny` (`MIT`, `Apache-2.0`, `BSD-*`, `ISC`, `Unlicense`, `Unicode-3.0`, `Zlib`, `MPL-2.0` allowed for unmodified Linux `.desktop` crates). Model weights carry their own manifest license (Apache-2.0 for default LLMs; **OpenRAIL-M** accepted for downloadable Supertonic 3 TTS weights) **[User decision — approved 2026-12-30]**.
 - **Compiler & code quality gates:**
   - `RUSTFLAGS=-D warnings`
   - `cargo clippy --all-targets -D warnings`
@@ -141,7 +141,7 @@ It builds on lessons proven in **Agemir** (structured schema-validated outputs, 
 | `crates/emi-core` | Config (`config.toml`), `models.toml` manifest, credentials resolver (`0600`), secret redactor, IPC JSONL message types, memory parser/writer/secret-filter, `audit.jsonl` writer, safety policy & allowlist/denylist, `Tool` trait + registry + JSON-Schema validation (`jsonschema`), agent loop, hardware tier selector | `serde`, `serde_json`, `toml`, `jsonschema` (`0.67`), `chrono`, `strsim` |
 | `crates/emi-llm` | `LlmProvider` trait; `llama` feature = `llama-cpp-2` (`0.1.161`+, `common` + `sampler`) with `json_schema_to_grammar`; `ollama`, `openai`, `gemini`, `anthropic` over `reqwest` `0.13` (`rustls`); `MockProvider` (scripted JSON turns) | `llama-cpp-2` (optional feature), `reqwest`, `tokio`, `serde_json` |
 | `crates/emi-speech` | Audio capture (`cpal` `0.18.x` + `rubato` `5.2.0`), hotplug/disconnect recovery; traits for `Vad`, `Asr`, `Tts`; `sherpa-onnx` `2.0.x` implementations; pure fuzzy wake matcher; WAV file source for offline simulation; OS TTS fallback (`tts` `0.26.3`) | `cpal`, `rubato`, `sherpa-onnx`, `hound`, `tts` (optional) |
-| `crates/emi-platform` | `Platform` trait with `linux` (`zbus` MPRIS, `freedesktop-desktop-entry`, `gtk-launch`/`gio`, `open`, `wpctl`/`pactl`), `windows` (`windows` crate: GSMTC on MTA worker, `IShellLinkW` + `Get-StartApps`/`shell:AppsFolder`, `ShellExecuteW`, `EnumWindows`+`WM_CLOSE`, `IAudioEndpointVolume`), `mock` backend; `which` PATH probe; Trash helper | `zbus`, `freedesktop-desktop-entry`, `linicon`, `open`, `windows`, `which`, `dirs`/`directories`, Trash impl (see §9) |
+| `crates/emi-platform` | `Platform` trait with `linux` (`zbus` MPRIS, `freedesktop-desktop-entry`, `gtk-launch`/`gio`, `open`, `wpctl`/`pactl`), `windows` (`windows` crate: GSMTC on MTA worker, `IShellLinkW` + `Get-StartApps`/`shell:AppsFolder`, `ShellExecuteW`, `EnumWindows`+`WM_CLOSE`, `IAudioEndpointVolume`), `mock` backend; `which` PATH probe; native Trash helper (Freedesktop Trash 1.0 + Windows Recycle Bin) | `zbus`, `freedesktop-desktop-entry`, `linicon`, `open`, `windows`, `which`, `dirs`/`directories` |
 | `crates/emi-agent` | Per-request binary (bundled as Tauri `externalBin`). Reads request on stdin, resolves API keys itself, runs `emi-core` agent loop, emits JSONL on stdout, handles `confirm_response`, exits cleanly | `emi-core`, `emi-llm`, `emi-platform` |
 | `crates/emi-cli` | Headless test & power-user binary: `emi ask "<text>"`, `emi simulate --wav <file>`, `emi bench`, `emi enroll --wav <f1> ... <f5>` | `emi-core`, `emi-llm`, `emi-speech`, `emi-platform` |
 | `app/src-tauri` | Tauri 2 listener/tray daemon, IPC bridge to UI, `emi-agent` process manager (via `std::process::Command` with `Stdio::piped()` + Drop kill-guard + hard timeout), single-instance, autostart, global shortcuts, orb overlay window | `tauri` (`2.13`), `tauri-plugin-autostart`, `tauri-plugin-single-instance`, `tauri-plugin-global-shortcut`, `emi-core`, `emi-speech`, `emi-platform` |
@@ -158,7 +158,7 @@ It builds on lessons proven in **Agemir** (structured schema-validated outputs, 
 - **Half-duplex mic gating & overlap policy [Author call]:** No acoustic echo cancellation (AEC) or barge-in in v1. Mic capture is paused while Emi speaks TTS (prevents self-triggering) and resumes immediately afterward for the 8 s follow-up window. While an `emi-agent` is actively running, new triggers play a brief busy tone and are ignored (use `Ctrl+Alt+K` / tray Kill to abort an in-flight task safely).
 - **Command capture & ASR:** On wake without trailing command, play short acknowledgement (`"Yes?"` / `"¿Sí?"` pre-rendered or instant chime+TTS), then record until VAD detects `0.8 s` of silence (hard cap `15 s`). Load benchmark-selected command ASR (`tiny` ~103 MB / `base` ~160 MB / `small` ~374 MB int8 ONNX) on demand, transcribe with active `language` (`en` or `es`), and immediately drop the recognizer to free RAM.
 - **Follow-up window (8 s) [User decision]:** After TTS finishes speaking Emi's reply, keep VAD open for `8 s` with no wake phrase required. If speech is detected, transcribe it and spawn a **new** `emi-agent` passing `prev_exchange: Some({ user, assistant })` (no full chat history).
-- **Spoken replies (TTS) [User decision]:** See §9 for GPL-free TTS engine decision (`Supertonic 3` vs `Pocket TTS` vs `OS TTS` fallback). Voice confirmation listens briefly for localized yes/no (`yes`/`yeah`/`confirm`/`ok` vs `no`/`cancel`/`stop`; `sí`/`dale`/`confirma` vs `no`/`cancela`/`para`) while the confirmation popup is shown.
+- **Spoken replies (TTS) [User decision — approved 2026-12-30]:** **Supertonic 3** inside `sherpa-onnx` v2 (G2P-free, EN+ES, ~132 MB int8 tarball, MIT code / OpenRAIL-M weights, downloaded on first run) with OS native TTS (`tts` crate `0.26.3`, MIT) as 0 MB fallback. Voice confirmation listens briefly for localized yes/no (`yes`/`yeah`/`confirm`/`ok` vs `no`/`cancel`/`stop`; `sí`/`dale`/`confirma` vs `no`/`cancela`/`para`) while the confirmation popup is shown.
 
 ### 5.4 `emi-agent` IPC Protocol (JSON-Lines over stdio) **[Author call]**
 
@@ -195,7 +195,7 @@ It builds on lessons proven in **Agemir** (structured schema-validated outputs, 
 ### 5.5 LLM Provider Layer (`emi-llm`) **[Author call]**
 
 - **Default (`llama`):** Embedded `llama-cpp-2` (`0.1.161`+, features `common`, `sampler`). Uses `json_schema_to_grammar()` + `LlamaSampler::grammar()` (with `LlamaTokenDataArray` + `.apply()` workaround for `llama-cpp-rs#1007`). Explicitly disables thinking (`enable_thinking: false` / `/no_think`) for hybrid models so GBNF JSON stays clean.
-- **Vulkan safety:** Do **not** statically require `vulkan-1.dll` / `libvulkan.so.1` in the default binary (missing loader aborts on machines without drivers; never bundle `vulkan-1.dll`). Use CPU-only default build for v1 OR runtime `dynamic-backends` / separate GPU worker probe (builder/user call tracked in §9).
+- **Vulkan safety (CPU-only v1) [User decision — approved 2026-12-30]:** `emi-agent` builds **CPU-only** in v1 (do **not** statically link `GGML_VULKAN` or bundle `vulkan-1.dll` / `libvulkan.so.1`) for rock-solid Windows 10 compatibility. Dynamic/optional Vulkan GPU backend loading is deferred to post-v1.
 - **Optional external providers (opt-in consent required for cloud):**
   - **Ollama:** `POST {base_url}/api/chat`, `format` JSON Schema, `think: false`, `keep_alive: 0` on finish.
   - **OpenAI-compatible:** `POST {base_url}/chat/completions`, `response_format: {type:"json_schema", strict:true}` with one-shot fallback to `json_object` on HTTP 400 (Agemir pattern).
@@ -267,7 +267,7 @@ Pinned HTTPS URLs + SHA256 verification before loading; user may also import any
 | | `find_files(query, folder)` | `Safe` (bounded, under home) | Bounded recursive walk | Bounded recursive walk |
 | | `create_folder(path)` | `Safe` (under home) | `std::fs::create_dir_all` | Same |
 | | `rename_path(from, to)` | `Confirm` (under home) | `std::fs::rename` (no overwrite) | Same |
-| | `move_to_trash(path)` | `Confirm` (under home) | Freedesktop Trash 1.0 (see §9 re: `trash` crate) | Windows Recycle Bin (`IFileOperation`/`SHFileOperationW` or fork) |
+| | `move_to_trash(path)` | `Confirm` (under home) | Native Freedesktop Trash 1.0 (`$XDG_DATA_HOME/Trash`) | Native Windows Recycle Bin (`IFileOperation` / `SHFileOperationW`) |
 | **5. VS Code** | `vscode_open(path, line?)` | `Safe` (under home) | `code -g path:line` (no shell) | `code` / `code.cmd` (Rust ≥ 1.77.2 safe escaping) |
 | **CLI Escape Hatch** | `run_cli(program, args[])` | `Confirm` (unless exact `(program, args)` in allowlist); denylist = `Blocked` | `which` PATH probe + `std::process::Command` (no `sh`), `cwd` inside home, `30 s` timeout | `which` (`PATHEXT`) + `std::process::Command` (no `cmd.exe`), `cwd` inside home, `30 s` timeout |
 
@@ -311,7 +311,7 @@ Pinned HTTPS URLs + SHA256 verification before loading; user may also import any
    - `≥ 16 GB` total RAM → **Tier 3** (`Qwen3-8B` / `Qwen2.5-7B-Instruct`) + command ASR `small`.
    *(After downloading the chosen GGUF, wizard optionally runs a short tokens/s sanity check; if `< 3 tok/s`, prompts user to downgrade tier or switch to cloud.)*
 5. Tier recommendation (`Tier 1/2/3`) **or** cloud-provider recommendation if machine cannot run Tier 1 usefully **[User decision]**.
-6. Model download (shows exact sizes + SHA256 check + progress) or **Import local `.gguf`**.
+6. Model download (slim installer bundles only `silero_vad.onnx` ~629 KB; Whisper ONNX, Supertonic 3 TTS, and chosen GGUF LLM are downloaded on first run via `models.toml` with exact sizes + SHA256 check + progress) or **Import local `.gguf`**. Cloud fallback on weak hardware is **LLM-only** in v1 (speech stays local).
 7. **Wake-phrase enrollment:** 5 spoken takes of user's phrase (default `"OK Emi"`), displaying each transcript so user can verify/redo **[User decision]**.
 8. Voice (TTS) choice + `"Test voice"` button.
 9. Autostart toggle (`tauri-plugin-autostart`: XDG `~/.config/autostart/*.desktop` on Linux, `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run` on Windows).
@@ -387,31 +387,16 @@ A fresh `research` subagent reviewed this spec using `builder-check-prompt.md` a
 
 ---
 
-## 9. Open Questions & Research Conflicts (For User Review)
+## 9. Approved Decisions (Locked 2026-12-30)
 
-1. **TTS engine & license conflict (Research flag — R1):**
-   - `OHF-Voice/piper1-gpl` and `espeak-ng` are **GPL-3.0**, and **Kokoro-82M Spanish** relies on `espeak-ng` (GPL-3.0). `sherpa-onnx` v2.0 removed `espeak-ng` to stay Apache-2.0.
-   - **Recommended GPL-free option:** **Supertonic 3** inside `sherpa-onnx` v2 — G2P-free, 31 langs incl. EN+ES, ~132 MB int8 tarball, MIT sample code / **OpenRAIL-M** model weights (commercial OK with responsible-AI restrictions). Fallback: OS native TTS (`tts` crate, MIT, robotic, 0 MB).
-   - **Question:** Is **OpenRAIL-M** acceptable for the downloadable Supertonic 3 TTS weights (while our app code stays MIT), or do you strictly want Apache-2.0/MIT-only weights (which would mean building a custom non-GPL Spanish lexicon for Kokoro-82M or defaulting to OS voices)?
-2. **Windows NSIS WebView2 bundling (`webviewInstallMode` — R4):**
-   - `embedBootstrapper` adds ~1.8 MB (requires internet only if Win 10 lacks WebView2, rare on updated 22H2); `offlineInstaller` adds ~127 MB (100% offline install).
-   - **Question:** Stick with `embedBootstrapper` (~1.8 MB) or ship the larger `offlineInstaller` (~127 MB)?
-3. **Vulkan GPU support in v1 (Research flag — R2):**
-   - A single statically linked Vulkan build aborts on PCs missing `vulkan-1.dll` / `libvulkan.so.1`. Options: (a) ship **CPU-only** `emi-agent` in v1 for maximum Windows 10 compatibility, (b) use `llama-cpp-2`'s `dynamic-backends` / ship a second optional Vulkan backend binary probed at startup.
-   - **Question:** CPU-only for v1 (simpler, works everywhere), or include optional Vulkan backend loading in v1?
-4. **Wake-phrase + ASR crate choice (`sherpa-onnx` Whisper ONNX vs `whisper-rs` — R1):**
-   - `sherpa-onnx` Whisper ONNX gives a single unified crate (VAD + ASR + TTS, no CMake/Clang needed) at larger disk size (tiny int8 ~103 MB, base ~160 MB, small ~374 MB).
-   - `whisper-rs` (`whisper.cpp`) uses smaller `q5_1` models (31 / 57 / 181 MiB) and supports Vulkan, at the cost of a second CMake+Clang/MSVC build dependency.
-   - **Default call:** `sherpa-onnx` all-in-one to reduce build/packaging complexity. Confirm or switch to `whisper-rs`?
-5. **`trash` crate maintenance status (Research flag — R3 + R4):**
-   - `trash` `5.4.2` (MIT) is marked **UNMAINTAINED** on crates.io and will trigger `cargo-deny` advisory warnings.
-   - **Default call:** Either implement a small native Trash helper (`IFileOperation`/`SHFileOperationW` on Windows + Freedesktop Trash 1.0 on Linux) OR explicitly allow `trash` in `deny.toml`. Which do you prefer?
-6. **MPL-2.0 crates on Linux (`freedesktop-desktop-entry`, `linicon` — R3):**
-   - File-level weak copyleft, compatible with an MIT app when unmodified. Confirm it's OK to allow `MPL-2.0` in `deny.toml`?
-7. **Speech model delivery — bundled vs. first-run download (Builder check #1):**
-   - Non-LLM speech models total ~235–510 MB (Silero VAD ~629 KB, wake Whisper tiny ~103 MB, command Whisper base/small ~160–374 MB, Supertonic 3 TTS ~132 MB).
-   - **Options:** (a) Bundle only Silero VAD (~629 KB) and download Whisper + TTS on first run via `models.toml` (small installer, needs internet once on first run), (b) Bundle VAD + Whisper tiny + TTS (~235 MB extra installer size so wake enrollment works 100% offline immediately), downloading only larger command ASR/LLMs. Which do you prefer?
-8. **Cloud fallback scope on weak hardware (Builder check #4):**
-   - When a weak PC chooses a cloud provider, should **only the LLM** be remote (speech stays local — still needs ~100–250 MB RAM for VAD + Whisper tiny + OS TTS), or should v1 also allow optional **cloud STT/TTS** (changes `emi-speech` traits and privacy consent to cover audio)?
-9. **UI localization scope (Builder check #7):**
-   - Should the EN/ES language setting also translate the **desktop UI** (wizard, settings, confirmation popup, tray menu) in v1, or keep UI chrome English-only in v1 while speech/prompts/confirmations/TTS follow EN/ES?
+All 9 review questions were approved with the recommended defaults:
+
+1. **TTS engine & license:** **Supertonic 3** inside `sherpa-onnx` v2 (MIT code / **OpenRAIL-M** weights, GPL-free, G2P-free, EN+ES, ~132 MB int8 tarball) with OS native TTS (`tts` crate `0.26.3`, MIT) as 0 MB fallback. App code stays MIT.
+2. **Windows NSIS WebView2:** `embedBootstrapper` (~1.8 MB).
+3. **GPU / Vulkan in v1:** **CPU-only** `emi-agent` in v1 for rock-solid Windows 10 compatibility (dynamic Vulkan deferred to post-v1).
+4. **Speech crate:** **`sherpa-onnx` v2.0.x** all-in-one (Silero VAD + Whisper ONNX + Supertonic 3 TTS).
+5. **Trash / Recycle Bin:** **Thin native Trash helper** in `emi-platform` (Freedesktop Trash 1.0 on Linux + `IFileOperation`/`SHFileOperationW` on Windows), avoiding the unmaintained `trash` crate.
+6. **`MPL-2.0` on Linux:** **Allowed** in `deny.toml` for unmodified `freedesktop-desktop-entry` and `linicon`.
+7. **Speech model delivery:** **Slim installer** bundling only Silero VAD (~629 KB); Whisper ONNX + Supertonic 3 TTS + GGUF LLMs are downloaded on first run via pinned HTTPS URLs + SHA256 verification in `models.toml` (plus local `.gguf` import).
+8. **Cloud fallback scope on weak hardware:** **Remote LLM only** in v1 (speech stays local — VAD + Whisper tiny + OS TTS fallback).
+9. **UI localization:** **Full EN + ES localization** of the Svelte 5 UI (wizard, settings, confirmation popup, orb) and Rust tray menu in v1.
