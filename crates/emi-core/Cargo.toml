@@ -1,0 +1,10 @@
+[package]
+name = "emi-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Core types, configuration, and shared primitives for Agemir Assistant (Emi)"
+
+[lints]
+workspace = true
