@@ -322,13 +322,19 @@ impl SpeechPipeline {
         }
 
         let audio = std::mem::take(&mut self.command_buffer);
-        if audio.is_empty() {
+        if audio.is_empty() || !self.heard_speech {
             self.enter_idle();
             events.push(PipelineEvent::ReturnedToIdle);
             return Ok(());
         }
 
-        let transcript = self.transcribe_on_demand(&audio)?;
+        let transcript = match self.transcribe_on_demand(&audio) {
+            Ok(text) => text,
+            Err(err) => {
+                self.enter_idle();
+                return Err(err);
+            }
+        };
         if transcript.is_empty() {
             self.enter_idle();
             events.push(PipelineEvent::ReturnedToIdle);

@@ -327,3 +327,87 @@ fn test_wav_loader_resamples_to_16k_mono() {
     let peak = samples.iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
     assert!(peak > 0.3 && peak < 0.7, "unexpected peak amplitude {peak}");
 }
+
+#[test]
+fn test_pipeline_command_asr_error_returns_idle() {
+    let vad = FakeVad::new();
+    let wake_asr = Box::new(FakeAsr::with_transcripts(["OK Emi"]));
+    let cmd_loads = Arc::new(Mutex::new(0usize));
+    let cmd_loads_ref = Arc::clone(&cmd_loads);
+    let cmd_factory = Box::new(
+        move || -> Result<Box<dyn AsrEngine>, emi_speech::SpeechError> {
+            *cmd_loads_ref.lock().expect("lock loads") += 1;
+            Ok(Box::new(FakeAsr::failing(emi_speech::SpeechError::Asr(
+                "boom".to_string(),
+            ))))
+        },
+    );
+
+    let mut pipeline = SpeechPipeline::new(
+        Box::new(vad.clone()),
+        wake_asr,
+        cmd_factory,
+        WakeMatcher::new(["ok emi"], DEFAULT_WAKE_THRESHOLD),
+        Language::En,
+    );
+
+    vad.push_segment(vec![0.2_f32; 320]);
+    let events = pipeline.process_frame(&vec![0.0_f32; 160]).expect("wake");
+    assert_eq!(events, vec![PipelineEvent::PlayAck]);
+    assert_eq!(pipeline.state(), PipelineState::CommandCapture);
+
+    vad.set_speech(true);
+    let _ = pipeline
+        .process_frame(&vec![0.2_f32; 1600])
+        .expect("capture speech");
+    vad.set_speech(false);
+    let err = pipeline
+        .process_frame(&vec![0.0_f32; 12_800])
+        .expect_err("command ASR error should propagate");
+    assert!(err.to_string().contains("boom"));
+    assert_eq!(pipeline.state(), PipelineState::Idle);
+    assert_eq!(*cmd_loads.lock().expect("lock loads"), 1);
+
+    // Subsequent silent frames must not retry command ASR in a tight loop.
+    let events = pipeline
+        .process_frame(&vec![0.0_f32; 1600])
+        .expect("post-error silence");
+    assert!(events.is_empty());
+    assert_eq!(pipeline.state(), PipelineState::Idle);
+    assert_eq!(*cmd_loads.lock().expect("lock loads"), 1);
+}
+
+#[test]
+fn test_pipeline_pure_silence_cap_skips_command_asr() {
+    let vad = FakeVad::new();
+    let wake_asr = Box::new(FakeAsr::with_transcripts(["OK Emi"]));
+    let cmd_loads = Arc::new(Mutex::new(0usize));
+    let cmd_loads_ref = Arc::clone(&cmd_loads);
+    let cmd_factory = Box::new(
+        move || -> Result<Box<dyn AsrEngine>, emi_speech::SpeechError> {
+            *cmd_loads_ref.lock().expect("lock loads") += 1;
+            Ok(Box::new(FakeAsr::with_transcripts(["should not run"])))
+        },
+    );
+
+    let mut pipeline = SpeechPipeline::new(
+        Box::new(vad.clone()),
+        wake_asr,
+        cmd_factory,
+        WakeMatcher::new(["ok emi"], DEFAULT_WAKE_THRESHOLD),
+        Language::En,
+    );
+
+    vad.push_segment(vec![0.2_f32; 320]);
+    let events = pipeline.process_frame(&vec![0.0_f32; 160]).expect("wake");
+    assert_eq!(events, vec![PipelineEvent::PlayAck]);
+    assert_eq!(pipeline.state(), PipelineState::CommandCapture);
+
+    // 15 s of pure silence reaches COMMAND_MAX_DURATION without loading command ASR.
+    let events = pipeline
+        .process_frame(&vec![0.0_f32; TARGET_SAMPLE_RATE as usize * 15])
+        .expect("15s pure silence");
+    assert_eq!(events, vec![PipelineEvent::ReturnedToIdle]);
+    assert_eq!(pipeline.state(), PipelineState::Idle);
+    assert_eq!(*cmd_loads.lock().expect("lock loads"), 0);
+}

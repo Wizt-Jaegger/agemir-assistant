@@ -78,6 +78,10 @@ pub trait AsrEngine: Send {
 /// Text-to-speech engine speaking assistant responses in English or Spanish.
 pub trait TtsEngine: Send {
     /// Speaks `text` in `language`.
+    ///
+    /// Implementations must block synchronously until playback completes (or times out / fails)
+    /// so callers such as `SpeechPipeline::speak_reply` preserve strict half-duplex mic muting
+    /// for the full utterance duration.
     fn speak(&mut self, text: &str, language: Language) -> Result<(), SpeechError>;
 
     /// Stops any in-flight utterance if supported by the backend.

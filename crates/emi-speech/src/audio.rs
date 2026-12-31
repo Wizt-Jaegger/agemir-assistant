@@ -48,6 +48,7 @@ pub fn list_input_devices() -> Result<Vec<String>, SpeechError> {
 struct StreamingResampler {
     resampler: Fft<f32>,
     pending: Vec<f32>,
+    chunk_buf: Vec<f32>,
     out_buf: InterleavedOwned<f32>,
     scratch: Vec<f32>,
 }
@@ -62,32 +63,41 @@ impl StreamingResampler {
             FixedSync::Input,
         )
         .map_err(|err| SpeechError::Resample(format!("failed to init stream resampler: {err}")))?;
+        let max_in = resampler.input_frames_max();
         let out_max = resampler.output_frames_max();
         Ok(Self {
             resampler,
-            pending: Vec::with_capacity(STREAM_RESAMPLE_CHUNK * 2),
+            pending: Vec::with_capacity(max_in * 2),
+            chunk_buf: Vec::with_capacity(max_in),
             out_buf: InterleavedOwned::new(0.0, 1, out_max),
             scratch: vec![0.0_f32; out_max],
         })
     }
 
-    fn push_and_drain(&mut self, mono: &[f32], ring: &mut VecDeque<f32>, capacity: usize) {
+    /// Resamples `mono` into `output` without touching the shared ring-buffer mutex.
+    fn push_and_drain(&mut self, mono: &[f32], output: &mut Vec<f32>) {
+        output.clear();
         self.pending.extend_from_slice(mono);
         let needed = self.resampler.input_frames_next();
         while self.pending.len() >= needed {
-            let chunk: Vec<f32> = self.pending.drain(..needed).collect();
+            let mut chunk = std::mem::take(&mut self.chunk_buf);
+            chunk.clear();
+            chunk.extend(self.pending.drain(..needed));
             let Ok(in_buf) = InterleavedOwned::new_from(chunk, 1, needed) else {
                 break;
             };
-            let Ok((_, produced)) =
-                self.resampler
-                    .process_into_buffer(&in_buf, &mut self.out_buf, None)
-            else {
+            let res = self
+                .resampler
+                .process_into_buffer(&in_buf, &mut self.out_buf, None);
+            let mut reused = in_buf.take_data();
+            reused.clear();
+            self.chunk_buf = reused;
+            let Ok((_, produced)) = res else {
                 break;
             };
             let out_slice = &mut self.scratch[..produced];
             let copied = self.out_buf.copy_from_channel_to_slice(0, 0, out_slice);
-            push_ring(ring, &out_slice[..copied], capacity);
+            output.extend_from_slice(&out_slice[..copied]);
         }
     }
 }
@@ -160,15 +170,20 @@ impl AudioCapture {
 
     /// Re-enumerates input devices and reopens the stream if a disconnect occurred.
     ///
+    /// Clears `reconnect_needed` with `AcqRel` before reopening so concurrent error callbacks
+    /// are never lost, and restores the flag if reopening fails.
+    ///
     /// Returns `Ok(true)` if a reconnect was performed, `Ok(false)` otherwise.
     pub fn poll_reconnect(&mut self) -> Result<bool, SpeechError> {
-        if !self.needs_reconnect() {
+        if !self.reconnect_needed.swap(false, Ordering::AcqRel) {
             return Ok(false);
         }
         self.stream = None;
         self.active_device = None;
-        self.open_stream()?;
-        self.reconnect_needed.store(false, Ordering::Release);
+        if let Err(err) = self.open_stream() {
+            self.reconnect_needed.store(true, Ordering::Release);
+            return Err(err);
+        }
         Ok(true)
     }
 
@@ -225,6 +240,8 @@ impl AudioCapture {
         } else {
             Some(StreamingResampler::new(sample_rate)?)
         };
+        let mut mono_scratch = Vec::with_capacity(STREAM_RESAMPLE_CHUNK);
+        let mut resampled_scratch = Vec::with_capacity(STREAM_RESAMPLE_CHUNK);
 
         let ring = Arc::clone(&self.ring);
         let paused = Arc::clone(&self.paused);
@@ -235,12 +252,18 @@ impl AudioCapture {
             if paused.load(Ordering::Acquire) || mono.is_empty() {
                 return;
             }
+            // Perform FFT resampling strictly outside the ring-buffer lock.
+            let samples_to_push: &[f32] = if let Some(res) = &mut resampler {
+                res.push_and_drain(mono, &mut resampled_scratch);
+                &resampled_scratch
+            } else {
+                mono
+            };
+            if samples_to_push.is_empty() {
+                return;
+            }
             if let Ok(mut guard) = ring.lock() {
-                if let Some(res) = &mut resampler {
-                    res.push_and_drain(mono, &mut guard, capacity);
-                } else {
-                    push_ring(&mut guard, mono, capacity);
-                }
+                push_ring(&mut guard, samples_to_push, capacity);
             }
         };
 
@@ -255,8 +278,8 @@ impl AudioCapture {
             SampleFormat::F32 => device.build_input_stream(
                 stream_config,
                 move |data: &[f32], _| {
-                    let mono = downmix_to_mono(data, channels, |s| s);
-                    push_mono(&mono);
+                    downmix_into(data, channels, |s| s, &mut mono_scratch);
+                    push_mono(&mono_scratch);
                 },
                 err_cb,
                 timeout,
@@ -264,8 +287,13 @@ impl AudioCapture {
             SampleFormat::I16 => device.build_input_stream(
                 stream_config,
                 move |data: &[i16], _| {
-                    let mono = downmix_to_mono(data, channels, |s| f32::from(s) / 32_768.0);
-                    push_mono(&mono);
+                    downmix_into(
+                        data,
+                        channels,
+                        |s| f32::from(s) / 32_768.0,
+                        &mut mono_scratch,
+                    );
+                    push_mono(&mono_scratch);
                 },
                 err_cb,
                 timeout,
@@ -273,8 +301,13 @@ impl AudioCapture {
             SampleFormat::I32 => device.build_input_stream(
                 stream_config,
                 move |data: &[i32], _| {
-                    let mono = downmix_to_mono(data, channels, |s| s as f32 / 2_147_483_648.0);
-                    push_mono(&mono);
+                    downmix_into(
+                        data,
+                        channels,
+                        |s| s as f32 / 2_147_483_648.0,
+                        &mut mono_scratch,
+                    );
+                    push_mono(&mono_scratch);
                 },
                 err_cb,
                 timeout,
@@ -282,9 +315,13 @@ impl AudioCapture {
             SampleFormat::U16 => device.build_input_stream(
                 stream_config,
                 move |data: &[u16], _| {
-                    let mono =
-                        downmix_to_mono(data, channels, |s| (f32::from(s) - 32_768.0) / 32_768.0);
-                    push_mono(&mono);
+                    downmix_into(
+                        data,
+                        channels,
+                        |s| (f32::from(s) - 32_768.0) / 32_768.0,
+                        &mut mono_scratch,
+                    );
+                    push_mono(&mono_scratch);
                 },
                 err_cb,
                 timeout,
@@ -323,17 +360,42 @@ fn select_input_device(
         .ok_or_else(|| SpeechError::AudioDevice("no default input device available".to_string()))
 }
 
-fn downmix_to_mono<T: Copy>(data: &[T], channels: usize, to_f32: impl Fn(T) -> f32) -> Vec<f32> {
+fn downmix_into<T: Copy>(
+    data: &[T],
+    channels: usize,
+    to_f32: impl Fn(T) -> f32,
+    out: &mut Vec<f32>,
+) {
+    out.clear();
     if channels == 0 {
-        return Vec::new();
+        return;
     }
     if channels == 1 {
-        return data.iter().copied().map(to_f32).collect();
+        out.extend(data.iter().copied().map(to_f32));
+        return;
     }
     let inv = 1.0_f32 / channels as f32;
-    data.chunks_exact(channels)
-        .map(|frame| frame.iter().copied().map(&to_f32).sum::<f32>() * inv)
-        .collect()
+    out.extend(
+        data.chunks_exact(channels)
+            .map(|frame| frame.iter().copied().map(&to_f32).sum::<f32>() * inv),
+    );
+}
+
+#[cfg(feature = "sherpa")]
+fn f32_to_i16(s: f32) -> i16 {
+    (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16
+}
+
+#[cfg(feature = "sherpa")]
+fn f32_to_i32(s: f32) -> i32 {
+    (f64::from(s.clamp(-1.0, 1.0)) * f64::from(i32::MAX)) as i32
+}
+
+#[cfg(feature = "sherpa")]
+fn f32_to_u16(s: f32) -> u16 {
+    (s.clamp(-1.0, 1.0) * 32_768.0 + 32_768.0)
+        .round()
+        .clamp(0.0, f32::from(u16::MAX)) as u16
 }
 
 /// Plays mono `f32` PCM samples through the default output device, resampling if needed.
@@ -408,9 +470,27 @@ pub(crate) fn play_mono_pcm(samples: &[f32], sample_rate: u32) -> Result<(), Spe
             stream_config,
             move |data: &mut [i16], _| {
                 let out_len = data.len();
-                let mut writer = |idx: usize, s: f32| {
-                    data[idx] = (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
-                };
+                let mut writer = |idx: usize, s: f32| data[idx] = f32_to_i16(s);
+                fill(out_len, &mut writer);
+            },
+            err_cb,
+            Some(Duration::from_secs(2)),
+        ),
+        SampleFormat::I32 => device.build_output_stream(
+            stream_config,
+            move |data: &mut [i32], _| {
+                let out_len = data.len();
+                let mut writer = |idx: usize, s: f32| data[idx] = f32_to_i32(s);
+                fill(out_len, &mut writer);
+            },
+            err_cb,
+            Some(Duration::from_secs(2)),
+        ),
+        SampleFormat::U16 => device.build_output_stream(
+            stream_config,
+            move |data: &mut [u16], _| {
+                let out_len = data.len();
+                let mut writer = |idx: usize, s: f32| data[idx] = f32_to_u16(s);
                 fill(out_len, &mut writer);
             },
             err_cb,

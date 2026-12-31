@@ -29,6 +29,9 @@ allow = [
     # Transitive webpki-root-certs v1.0.12 via reqwest 0.13.6 -> rustls-platform-verifier 0.7.1
     # (standard Mozilla CA root certificate bundle data license).
     "CDLA-Permissive-2.0",
+    # Build-time transitive libbz2-rs-sys v0.2.8 via sherpa-onnx-sys -> zip -> bzip2
+    # (unpacks prebuilt tar.bz2 archives at build time; not linked into the runtime binary).
+    "bzip2-1.0.6",
 ]
 confidence-threshold = 0.8
 exceptions = []
