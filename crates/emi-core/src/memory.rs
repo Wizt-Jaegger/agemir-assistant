@@ -177,7 +177,10 @@ impl MemoryStore {
 
             for op in file_ops {
                 if matches!(op.op, MemoryOpKind::Add | MemoryOpKind::Replace)
-                    && (contains_secret(&op.text) || contains_secret(&op.section))
+                    && (contains_secret(&op.text)
+                        || contains_secret(&collapse_whitespace(&op.text))
+                        || contains_secret(&op.section)
+                        || contains_secret(&collapse_whitespace(&op.section)))
                 {
                     report.rejected_secrets += 1;
                     continue;
@@ -316,11 +319,11 @@ fn secret_matchers() -> &'static SecretMatchers {
         .expect("valid api_key regex"),
         bearer: Regex::new(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{4,}")
             .expect("valid bearer regex"),
-        kv_secret: Regex::new(r"(?i)\b(?:password|token)\s*[:=]\s*\S+")
+        kv_secret: Regex::new(r"(?i)(?:^|[^A-Za-z0-9])(?:password|token)\s*[:=]\s*\S+")
             .expect("valid kv_secret regex"),
         pem_key: Regex::new(r"(?i)-----BEGIN\s+[A-Z0-9 ]*PRIVATE KEY-----")
             .expect("valid pem_key regex"),
-        card_candidate: Regex::new(r"\b\d(?:[ -]?\d){12,18}\b")
+        card_candidate: Regex::new(r"\b\d(?:[\s-]?\d){12,18}\b")
             .expect("valid card_candidate regex"),
     })
 }

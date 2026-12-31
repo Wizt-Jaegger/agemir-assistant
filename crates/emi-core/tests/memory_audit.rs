@@ -51,11 +51,16 @@ fn test_memory_secret_filter_rejects_sensitive_data() {
         "-----BEGIN RSA PRIVATE KEY-----",
         "Login password: hunter2",
         "Login password=hunter2",
+        "db_password=hunter2",
         "API token=tok_123456",
         "API token: tok_123456",
+        "api_token=tok_123456",
+        "auth_token: xyz987",
         "Card 4532015112830366 expires soon",
         "Card 4532 0151 1283 0366 expires soon",
         "Card 4532-0151-1283-0366 expires soon",
+        "Card 4532\t0151\t1283\t0366 expires soon",
+        "Card 4532\n0151\n1283\n0366 expires soon",
     ];
 
     for sample in &secrets {
@@ -136,9 +141,12 @@ fn test_memory_secret_filter_rejects_sensitive_data() {
         "BEGIN RSA PRIVATE KEY",
         "hunter2",
         "tok_123456",
+        "xyz987",
         "4532015112830366",
         "4532 0151 1283 0366",
         "4532-0151-1283-0366",
+        "4532\t0151\t1283\t0366",
+        "4532\n0151\n1283\n0366",
     ] {
         assert!(!ctx.contains(s), "context leaked secret substring: {s}");
     }
@@ -437,7 +445,7 @@ fn test_audit_log_redacts_secrets() {
 
     let secret = "super-secret-api-key-98765";
     let entry1 = AuditEntry {
-        ts: "2026-12-30T12:00:00Z".to_string(),
+        ts: format!("2026-12-30T12:00:00Z-{secret}"),
         request_id: "req-1".to_string(),
         tool: format!("http_call_{secret}"),
         args: json!({
@@ -477,6 +485,7 @@ fn test_audit_log_redacts_secrets() {
 
     let all = log.read_recent(10).expect("read_recent(10)");
     assert_eq!(all.len(), 2);
+    assert_eq!(all[0].ts, "2026-12-30T12:00:00Z-[REDACTED]");
     assert_eq!(all[0].tool, "http_call_[REDACTED]");
     assert_eq!(all[0].args["header"], "Bearer [REDACTED]");
     assert_eq!(all[0].args["nested"]["list"][0], "prefix-[REDACTED]-suffix");

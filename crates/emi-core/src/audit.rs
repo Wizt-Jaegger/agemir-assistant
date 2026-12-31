@@ -49,7 +49,7 @@ impl AuditLog {
         }
 
         let redacted = AuditEntry {
-            ts: entry.ts.clone(),
+            ts: redact_secrets(&entry.ts, secrets),
             request_id: redact_secrets(&entry.request_id, secrets),
             tool: redact_secrets(&entry.tool, secrets),
             args: redact_value(&entry.args, secrets),
