@@ -437,3 +437,71 @@ fn test_ipc_jsonl_roundtrip_no_api_key_field() {
         serde_json::from_str(&confirm_line).expect("roundtrip confirm");
     assert_eq!(confirm_decoded, confirm);
 }
+
+#[test]
+fn test_corrupt_credentials_error_does_not_leak_secret() {
+    let dir = TempDir::new("corrupt-creds");
+    let creds_path = dir.path.join("credentials.toml");
+    let leaked_secret = "sk-leaked-secret-9999";
+    fs::write(
+        &creds_path,
+        format!("openai = \"{leaked_secret}\" trailing"),
+    )
+    .expect("write corrupt");
+
+    let err = store_api_key(ProviderKind::Gemini, "AIza-new-key", &creds_path)
+        .expect_err("corrupt credentials.toml must return an error");
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(
+        !err.to_string().contains(leaked_secret),
+        "error message leaked secret contents: {err}"
+    );
+}
+
+#[test]
+fn test_atomic_write_uses_unique_tmp_and_leaves_no_leftovers() {
+    let dir = TempDir::new("atomic-tmp");
+    let cfg_path = dir.path.join("config.toml");
+    let fixed_cfg_tmp = dir.path.join("config.toml.tmp");
+    fs::write(&fixed_cfg_tmp, "untouched-tmp-file").expect("write fixture tmp");
+
+    let cfg = AppConfig::default();
+    cfg.save(&cfg_path).expect("save config");
+    assert_eq!(
+        fs::read_to_string(&fixed_cfg_tmp).expect("read fixture tmp"),
+        "untouched-tmp-file",
+        "atomic_write must not touch fixed <path>.tmp"
+    );
+
+    let creds_path = dir.path.join("credentials.toml");
+    let sentinel = dir.path.join("sentinel.txt");
+    fs::write(&sentinel, "sentinel-untouched").expect("write sentinel");
+    #[cfg(unix)]
+    {
+        let fixed_creds_tmp = dir.path.join("credentials.toml.tmp");
+        std::os::unix::fs::symlink(&sentinel, &fixed_creds_tmp).expect("create symlink");
+    }
+
+    store_api_key(ProviderKind::OpenAi, "sk-safe-1234", &creds_path).expect("store api key");
+    assert_eq!(
+        fs::read_to_string(&sentinel).expect("read sentinel"),
+        "sentinel-untouched",
+        "atomic_write must not follow pre-existing <path>.tmp symlink"
+    );
+
+    // No UUID .tmp leftovers should remain in the directory.
+    let tmp_entries: Vec<String> = fs::read_dir(&dir.path)
+        .expect("read temp dir")
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".tmp"))
+        .collect();
+    for name in &tmp_entries {
+        assert!(
+            name == "config.toml.tmp" || name == "credentials.toml.tmp",
+            "unexpected leftover temp file: {name}"
+        );
+    }
+
+    assert_eq!(AppConfig::load(&cfg_path).expect("reload config"), cfg);
+}

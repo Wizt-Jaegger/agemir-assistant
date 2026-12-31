@@ -210,19 +210,19 @@ pub(crate) fn atomic_write(path: &Path, content: &[u8], mode_0600: bool) -> io::
     }
 
     let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp");
+    tmp_os.push(format!(".{}.tmp", uuid::Uuid::new_v4()));
     let tmp_path = PathBuf::from(tmp_os);
 
-    let result = (|| {
-        let mut options = OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        if mode_0600 {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if mode_0600 {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
 
-        let mut file = options.open(&tmp_path)?;
+    let mut file = options.open(&tmp_path)?;
+    let result = (|| {
         #[cfg(unix)]
         if mode_0600 {
             use std::os::unix::fs::PermissionsExt;

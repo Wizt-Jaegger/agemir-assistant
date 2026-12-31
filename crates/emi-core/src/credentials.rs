@@ -27,9 +27,12 @@ fn non_empty_env(name: &str) -> Option<String> {
 
 fn load_creds_map(creds_path: &Path) -> io::Result<BTreeMap<String, String>> {
     match fs::read_to_string(creds_path) {
-        Ok(contents) => {
-            toml::from_str(&contents).map_err(|err| io::Error::new(ErrorKind::InvalidData, err))
-        }
+        Ok(contents) => toml::from_str(&contents).map_err(|_| {
+            io::Error::new(
+                ErrorKind::InvalidData,
+                "invalid TOML syntax in credentials.toml",
+            )
+        }),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(BTreeMap::new()),
         Err(err) => Err(err),
     }
