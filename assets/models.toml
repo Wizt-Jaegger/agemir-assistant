@@ -1,0 +1,126 @@
+# Pinned model download manifest for Agemir Assistant ("Emi").
+# Every entry uses HTTPS, an exact byte size, and a verified SHA256 digest.
+
+[[models]]
+id = "silero_vad"
+kind = "vad"
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+sha256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+size_bytes = 643854
+license = "Apache-2.0"
+
+[[models]]
+id = "whisper-tiny-encoder"
+kind = "asr"
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/tiny-encoder.int8.onnx"
+sha256 = "d24fb083ae3b1041fc24e97971d60e280c9342201fbb67b0ab428a8b4a51a434"
+size_bytes = 12937772
+license = "Apache-2.0"
+tier = "tier1"
+
+[[models]]
+id = "whisper-tiny-decoder"
+kind = "asr"
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/tiny-decoder.int8.onnx"
+sha256 = "d2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925"
+size_bytes = 89855401
+license = "Apache-2.0"
+tier = "tier1"
+
+[[models]]
+id = "whisper-tiny-tokens"
+kind = "asr"
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/tiny-tokens.txt"
+sha256 = "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
+size_bytes = 816730
+license = "Apache-2.0"
+tier = "tier1"
+
+[[models]]
+id = "whisper-base-encoder"
+kind = "asr"
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main/base-encoder.int8.onnx"
+sha256 = "0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11"
+size_bytes = 29120534
+license = "Apache-2.0"
+tier = "tier2"
+
+[[models]]
+id = "whisper-base-decoder"
+kind = "asr"
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main/base-decoder.int8.onnx"
+sha256 = "9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d"
+size_bytes = 130672026
+license = "Apache-2.0"
+tier = "tier2"
+
+[[models]]
+id = "whisper-base-tokens"
+kind = "asr"
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main/base-tokens.txt"
+sha256 = "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
+size_bytes = 816730
+license = "Apache-2.0"
+tier = "tier2"
+
+[[models]]
+id = "whisper-small-encoder"
+kind = "asr"
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-encoder.int8.onnx"
+sha256 = "4cbe7b22fa9026b843b60a68640c747de05bafb1a11b57edc0e66c232d9f33a9"
+size_bytes = 112442483
+license = "Apache-2.0"
+tier = "tier3"
+
+[[models]]
+id = "whisper-small-decoder"
+kind = "asr"
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-decoder.int8.onnx"
+sha256 = "acad50b5c782696e91b55914cc5ab4f756f1532f76e22aa6fc615f39fb69a8ee"
+size_bytes = 262226114
+license = "Apache-2.0"
+tier = "tier3"
+
+[[models]]
+id = "whisper-small-tokens"
+kind = "asr"
+url = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-tokens.txt"
+sha256 = "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
+size_bytes = 816730
+license = "Apache-2.0"
+tier = "tier3"
+
+[[models]]
+id = "supertonic-3-tts-int8"
+kind = "tts"
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+sha256 = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"
+size_bytes = 128774318
+license = "OpenRAIL-M"
+
+[[models]]
+id = "qwen2.5-1.5b-instruct-q4_k_m"
+kind = "llm"
+url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+sha256 = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+size_bytes = 1117320736
+license = "Apache-2.0"
+tier = "tier1"
+
+[[models]]
+id = "qwen3-4b-instruct-2507-q4_k_m"
+kind = "llm"
+url = "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+sha256 = "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+size_bytes = 2497281120
+license = "Apache-2.0"
+tier = "tier2"
+
+[[models]]
+id = "qwen3-8b-q4_k_m"
+kind = "llm"
+url = "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf"
+sha256 = "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+size_bytes = 5027783488
+license = "Apache-2.0"
+tier = "tier3"
