@@ -73,11 +73,32 @@ if ($StagedInfo.Length -lt 1024) {
     throw "Staged sidecar looks too small ($($StagedInfo.Length) bytes): $Dest"
 }
 
-$CopiedDlls = 0
-Get-ChildItem -Path $TargetDir -Filter '*.dll' -File -ErrorAction SilentlyContinue | ForEach-Object {
-    Copy-Item -Force -Path $_.FullName -Destination (Join-Path $DllDir $_.Name)
-    $CopiedDlls++
+$DllPattern = '^(llama|ggml|onnxruntime|sherpa).*\.dll$'
+$SearchDirs = @($TargetDir)
+$BuildDir = Join-Path $TargetDir 'build'
+if (Test-Path $BuildDir) {
+    $OutDirs = Get-ChildItem -Path $BuildDir -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'out' } |
+        Where-Object { Test-Path $_ }
+    $SearchDirs += $OutDirs
+}
+
+$SeenDlls = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$CopiedDllNames = @()
+foreach ($dir in $SearchDirs) {
+    Get-ChildItem -Path $dir -Filter '*.dll' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match $DllPattern } |
+        ForEach-Object {
+            if ($SeenDlls.Add($_.Name)) {
+                Copy-Item -Force -Path $_.FullName -Destination (Join-Path $DllDir $_.Name)
+                $CopiedDllNames += $_.Name
+            }
+        }
 }
 
 Write-Host "==> Staged $Dest ($($StagedInfo.Length) bytes)"
-Write-Host "==> Companion DLLs staged in ${DllDir}: $CopiedDlls"
+if ($CopiedDllNames.Count -eq 0) {
+    Write-Host "==> Companion runtime DLLs staged in ${DllDir}: 0 (static/CPU-only build)"
+} else {
+    Write-Host "==> Companion runtime DLLs staged in ${DllDir}: $($CopiedDllNames.Count) ($($CopiedDllNames -join ', '))"
+}

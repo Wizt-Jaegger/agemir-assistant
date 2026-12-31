@@ -5,20 +5,32 @@ describe('Agemir Assistant (Emi) E2E smoke', () => {
     const appShell = await $('[data-testid="app-shell"]');
     await appShell.waitForDisplayed({ timeout: 20_000 });
 
+    // Wait for async getConfig() to resolve and render either Wizard or Settings before deciding.
+    const welcomeHeading = $('[data-testid="wizard-welcome-heading"]');
+    const initialSettingsHeading = $('[data-testid="settings-heading"]');
+    await browser.waitUntil(
+      async () =>
+        (await welcomeHeading.isDisplayed()) || (await initialSettingsHeading.isDisplayed()),
+      {
+        timeout: 20_000,
+        timeoutMsg: 'Timed out waiting for initial Wizard or Settings view after getConfig()'
+      }
+    );
+
     const simulateBadge = await $('[data-testid="simulate-badge"]');
     await simulateBadge.waitForDisplayed({ timeout: 10_000 });
 
     // Note: AppConfig::default().wake_variants is ["ok emi"], so fresh installs currently
     // open Settings rather than Wizard automatically; navigate to Wizard when needed.
-    const welcomeHeading = await $('[data-testid="wizard-welcome-heading"]');
     if (!(await welcomeHeading.isDisplayed())) {
       const navWizard = await $('[data-testid="nav-wizard"]');
       await navWizard.waitForClickable({ timeout: 10_000 });
       await navWizard.click();
     }
 
-    await welcomeHeading.waitForDisplayed({ timeout: 10_000 });
-    const enHeading = await welcomeHeading.getText();
+    const activeWelcomeHeading = await $('[data-testid="wizard-welcome-heading"]');
+    await activeWelcomeHeading.waitForDisplayed({ timeout: 10_000 });
+    const enHeading = await activeWelcomeHeading.getText();
     assert.match(enHeading, /Welcome to Agemir Assistant \(Emi\)/);
 
     const disclaimer = await $('[data-testid="wizard-local-disclaimer"]');

@@ -30,43 +30,65 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install matching Clang/LLVM & native build dependencies
+      - name: Install native build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             cmake \
-            clang \
-            llvm \
-            libclang-dev \
+            curl \
+            gnupg \
+            lsb-release \
             pkg-config \
+            software-properties-common \
             libasound2-dev \
             libpipewire-0.3-dev \
             libspeechd-dev
-          clang --version
 
       - name: Install nightly Rust toolchain with rust-src
         uses: dtolnay/rust-toolchain@nightly
         with:
           components: rust-src
 
+      - name: Install Clang/LLVM matching nightly rustc
+        run: |
+          rustc +nightly -vV
+          LLVM_MAJOR="$(rustc +nightly -vV | awk '/^LLVM version:/ {print int($3)}')"
+          if [[ -z "${LLVM_MAJOR}" ]]; then
+            echo "error: failed to detect LLVM major version from rustc +nightly -vV" >&2
+            exit 1
+          fi
+          echo "Detected nightly LLVM major version: ${LLVM_MAJOR}"
+          curl -fsSL https://apt.llvm.org/llvm.sh -o /tmp/llvm.sh
+          chmod +x /tmp/llvm.sh
+          sudo /tmp/llvm.sh "${LLVM_MAJOR}"
+          rm -f /tmp/llvm.sh
+          sudo apt-get install -y --no-install-recommends "libclang-${LLVM_MAJOR}-dev"
+          "clang-${LLVM_MAJOR}" --version
+          {
+            echo "CC_x86_64_unknown_linux_gnu=clang-${LLVM_MAJOR}"
+            echo "CXX_x86_64_unknown_linux_gnu=clang++-${LLVM_MAJOR}"
+            echo "LIBCLANG_PATH=/usr/lib/llvm-${LLVM_MAJOR}/lib"
+          } >> "${GITHUB_ENV}"
+
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
           key: asan-nightly
 
-      - name: Run ASan on FFI crates (emi-llm llama + emi-speech)
+      - name: Run ASan on FFI crates (emi-llm llama, emi-speech, emi-platform)
         env:
-          CC: clang
-          CXX: clang++
-          CFLAGS: "-fsanitize=address -fno-omit-frame-pointer"
-          CXXFLAGS: "-fsanitize=address -fno-omit-frame-pointer"
-          LDFLAGS: "-fsanitize=address"
+          # Target-scoped C/C++ flags so host build.rs and CMake try_compile stay uninstrumented.
+          CFLAGS_x86_64_unknown_linux_gnu: "-fsanitize=address -fno-omit-frame-pointer"
+          CXXFLAGS_x86_64_unknown_linux_gnu: "-fsanitize=address -fno-omit-frame-pointer"
           RUSTFLAGS: "-Zsanitizer=address"
           ASAN_OPTIONS: "detect_leaks=1:halt_on_error=1:symbolize=1"
           LSAN_OPTIONS: "detect_leaks=1"
         run: |
           # Note: sherpa-onnx prebuilt static archives are compiled without -fsanitize=address;
-          # run ASan on emi-llm (--features llama, built from source with Clang above) and emi-speech.
+          # run ASan on emi-llm (--features llama, built from source with matching Clang),
+          # emi-speech (default + os-tts), and emi-platform.
           cargo +nightly test -Zbuild-std --target x86_64-unknown-linux-gnu -p emi-llm --features llama
           cargo +nightly test -Zbuild-std --target x86_64-unknown-linux-gnu -p emi-speech
+          cargo +nightly test -Zbuild-std --target x86_64-unknown-linux-gnu -p emi-speech --features os-tts
+          cargo +nightly test -Zbuild-std --target x86_64-unknown-linux-gnu -p emi-platform
