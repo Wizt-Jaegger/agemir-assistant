@@ -1,5 +1,6 @@
 //! Path canonicalization and CLI command safety classification.
 
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
@@ -123,7 +124,7 @@ pub fn resolve_under_home(home: &Path, input: &str) -> Result<PathBuf, SafetyErr
         canonical_home.join(expanded)
     };
 
-    let resolved = resolve_with_symlinks(&candidate, trimmed, 0)?;
+    let resolved = resolve_with_symlinks(&candidate, trimmed)?;
     if !resolved.starts_with(&canonical_home) {
         return Err(SafetyError::OutsideHome {
             input: trimmed.to_string(),
@@ -147,86 +148,79 @@ fn expand_tilde(input: &str, home: &Path) -> PathBuf {
     PathBuf::from(input)
 }
 
-fn resolve_with_symlinks(path: &Path, input: &str, hops: usize) -> Result<PathBuf, SafetyError> {
-    if hops > MAX_SYMLINK_HOPS {
-        return Err(SafetyError::SymlinkLoop {
-            input: input.to_string(),
-        });
-    }
+enum PathStep {
+    Prefix(OsString),
+    RootDir,
+    ParentDir,
+    Normal(OsString),
+}
 
-    let mut cur = path.to_path_buf();
-    let mut missing: Vec<OsString> = Vec::new();
-
-    loop {
-        match fs::symlink_metadata(&cur) {
-            Ok(meta) => {
-                if meta.file_type().is_symlink() {
-                    let target = match fs::canonicalize(&cur) {
-                        Ok(resolved) => resolved,
-                        Err(_) => {
-                            let raw_target =
-                                fs::read_link(&cur).map_err(|err| SafetyError::Io {
-                                    input: input.to_string(),
-                                    message: err.to_string(),
-                                })?;
-                            let joined = if raw_target.is_absolute() {
-                                raw_target
-                            } else {
-                                cur.parent()
-                                    .unwrap_or_else(|| Path::new("/"))
-                                    .join(raw_target)
-                            };
-                            let normalized = normalize_lexical(&joined);
-                            resolve_with_symlinks(&normalized, input, hops + 1)?
-                        }
-                    };
-                    let mut out = target;
-                    for part in missing.into_iter().rev() {
-                        out.push(part);
-                    }
-                    return Ok(out);
-                }
-
-                let mut resolved = fs::canonicalize(&cur).map_err(|err| SafetyError::Io {
-                    input: input.to_string(),
-                    message: err.to_string(),
-                })?;
-                for part in missing.into_iter().rev() {
-                    resolved.push(part);
-                }
-                return Ok(resolved);
-            }
-            Err(err) if err.kind() == ErrorKind::NotFound => {
-                let Some(file_name) = cur.file_name() else {
-                    return Ok(normalize_lexical(path));
-                };
-                missing.push(file_name.to_os_string());
-                if !cur.pop() {
-                    return Ok(normalize_lexical(path));
-                }
-            }
-            Err(err) => {
-                return Err(SafetyError::Io {
-                    input: input.to_string(),
-                    message: err.to_string(),
-                });
-            }
-        }
+fn push_components_front(queue: &mut VecDeque<PathStep>, path: &Path) {
+    let steps: Vec<PathStep> = path
+        .components()
+        .filter_map(|comp| match comp {
+            Component::Prefix(p) => Some(PathStep::Prefix(p.as_os_str().to_os_string())),
+            Component::RootDir => Some(PathStep::RootDir),
+            Component::CurDir => None,
+            Component::ParentDir => Some(PathStep::ParentDir),
+            Component::Normal(s) => Some(PathStep::Normal(s.to_os_string())),
+        })
+        .collect();
+    for step in steps.into_iter().rev() {
+        queue.push_front(step);
     }
 }
 
-fn normalize_lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
+fn resolve_with_symlinks(path: &Path, input: &str) -> Result<PathBuf, SafetyError> {
+    let mut pending: VecDeque<PathStep> = VecDeque::new();
+    push_components_front(&mut pending, path);
+    let mut resolved = PathBuf::new();
+    let mut hops = 0usize;
+
+    while let Some(step) = pending.pop_front() {
+        match step {
+            PathStep::Prefix(p) => resolved.push(p),
+            PathStep::RootDir => resolved.push(Component::RootDir.as_os_str()),
+            PathStep::ParentDir => {
+                resolved.pop();
             }
-            other => out.push(other.as_os_str()),
+            PathStep::Normal(seg) => {
+                let next = resolved.join(&seg);
+                match fs::symlink_metadata(&next) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        hops += 1;
+                        if hops > MAX_SYMLINK_HOPS {
+                            return Err(SafetyError::SymlinkLoop {
+                                input: input.to_string(),
+                            });
+                        }
+                        let raw_target = fs::read_link(&next).map_err(|err| SafetyError::Io {
+                            input: input.to_string(),
+                            message: err.to_string(),
+                        })?;
+                        if raw_target.is_absolute() {
+                            resolved.clear();
+                        }
+                        push_components_front(&mut pending, &raw_target);
+                    }
+                    Ok(_) => {
+                        resolved = next;
+                    }
+                    Err(err) if err.kind() == ErrorKind::NotFound => {
+                        resolved = next;
+                    }
+                    Err(err) => {
+                        return Err(SafetyError::Io {
+                            input: input.to_string(),
+                            message: err.to_string(),
+                        });
+                    }
+                }
+            }
         }
     }
-    out
+
+    Ok(resolved)
 }
 
 /// Classifies a `run_cli` invocation according to the hard denylist, `cwd` confinement,

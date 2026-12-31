@@ -250,12 +250,16 @@ fn test_path_symlink_escape_rejected() {
         std::os::unix::fs::symlink(&outside, home.join("link")).expect("create dir symlink");
         std::os::unix::fs::symlink(outside.join("does-not-exist"), home.join("dangling"))
             .expect("create dangling symlink");
+        std::os::unix::fs::symlink("link/../missing", home.join("bad"))
+            .expect("create symlink-then-parent dangling symlink");
     }
     #[cfg(windows)]
     {
         std::os::windows::fs::symlink_dir(&outside, home.join("link")).expect("create dir symlink");
         std::os::windows::fs::symlink_dir(outside.join("does-not-exist"), home.join("dangling"))
             .expect("create dangling symlink");
+        std::os::windows::fs::symlink_dir("link/../missing", home.join("bad"))
+            .expect("create symlink-then-parent dangling symlink");
     }
 
     assert!(resolve_under_home(&home, "docs/ok.txt").is_ok());
@@ -263,6 +267,9 @@ fn test_path_symlink_escape_rejected() {
     assert!(resolve_under_home(&home, "link/secret.txt").is_err());
     assert!(resolve_under_home(&home, "link/future.txt").is_err());
     assert!(resolve_under_home(&home, "dangling/future.txt").is_err());
+    assert!(resolve_under_home(&home, "dangling/").is_err());
+    assert!(resolve_under_home(&home, "dangling/.").is_err());
+    assert!(resolve_under_home(&home, "bad").is_err());
     assert!(resolve_under_home(&home, "../outside_dir/x").is_err());
     assert!(resolve_under_home(&home, "docs/../../outside_dir/secret.txt").is_err());
 }
@@ -727,4 +734,80 @@ fn test_tool_policies_redaction_memory_and_truncation() {
     let mem_ctx = memory.load_prompt_context().expect("load memory");
     assert!(mem_ctx.contains("Prefers DuckDuckGo"));
     assert!(mem_ctx.contains("Listo."));
+}
+
+#[test]
+fn test_float_encoded_integers_and_opaque_memory_secret_filter() {
+    let root = TempDir::new("emi-fix-regressions");
+    let home = root.path().join("home");
+    fs::create_dir_all(&home).expect("create home");
+
+    let registry = emi_core::ToolRegistry::new();
+    let backend = RecordingBackend::default();
+    let ctx = emi_core::ToolContext {
+        home: &home,
+        allowlist: &[],
+        backend: &backend,
+    };
+
+    let vol_res = registry.execute("set_volume", &json!({"level_pct": 50.0}), &ctx);
+    assert!(vol_res.ok, "expected 50.0 to succeed: {vol_res:?}");
+    let code_res = registry.execute("vscode_open", &json!({"path": "a.rs", "line": 10.0}), &ctx);
+    assert!(code_res.ok, "expected 10.0 to succeed: {code_res:?}");
+
+    let recorded = backend.recorded();
+    assert!(
+        recorded.contains(&"set_volume:50".to_string()),
+        "expected set_volume:50, got {recorded:?}"
+    );
+    assert!(
+        recorded.iter().any(|entry| entry.ends_with(":Some(10)")),
+        "expected vscode_open with Some(10), got {recorded:?}"
+    );
+
+    let memory = MemoryStore::new(root.path().join("memory"));
+    let audit = AuditLog::new(root.path().join("audit.jsonl"));
+    let opaque_secret = "custom-opaque-secret-xyz";
+    let mut model = ScriptedModel::from_values(vec![json!({
+        "kind": "done",
+        "tool": "",
+        "args": {},
+        "say": "Saved your note.",
+        "memory_ops": [
+            {
+                "op": "add",
+                "file": "notes",
+                "section": "Secrets",
+                "text": format!("Remember {opaque_secret}"),
+                "match": ""
+            },
+            {
+                "op": "add",
+                "file": "notes",
+                "section": "General",
+                "text": "Likes dark mode",
+                "match": ""
+            }
+        ]
+    })]);
+
+    let mut agent = AgentLoop::new(&home, Vec::new()).with_secrets(vec![opaque_secret.to_string()]);
+    let req = sample_request("req-mem-secret", "remember this", Language::En);
+    let result = agent.run(
+        &req,
+        &mut model,
+        &backend,
+        &memory,
+        &audit,
+        &mut |_| false,
+        &mut |_| {},
+    );
+    assert!(result.ok);
+
+    let notes = fs::read_to_string(memory.root().join("notes.md")).expect("read notes.md");
+    assert!(
+        !notes.contains(opaque_secret),
+        "opaque secret leaked into notes.md: {notes}"
+    );
+    assert!(notes.contains("Likes dark mode"));
 }

@@ -390,11 +390,17 @@ impl ToolRegistry {
                 Err(err) => ToolResult::err(err.to_string(), err.to_string()),
             },
             "set_volume" => {
-                let level = args
+                let Some(level) = args
                     .get("level_pct")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0)
-                    .min(100) as u8;
+                    .and_then(json_as_u64_exact)
+                    .filter(|&v| v <= 100)
+                    .map(|v| v as u8)
+                else {
+                    return ToolResult::err(
+                        "Invalid level_pct argument",
+                        "level_pct must be an integer between 0 and 100",
+                    );
+                };
                 from_backend(
                     ctx.backend.set_volume(level),
                     &format!("Volume set to {level}%"),
@@ -542,7 +548,21 @@ impl ToolRegistry {
             }
             "vscode_open" => {
                 let raw = str_arg(args, "path");
-                let line = args.get("line").and_then(Value::as_u64).map(|n| n as u32);
+                let line = match args.get("line") {
+                    None => None,
+                    Some(v) => match json_as_u64_exact(v)
+                        .and_then(|n| u32::try_from(n).ok())
+                        .filter(|&n| n >= 1)
+                    {
+                        Some(n) => Some(n),
+                        None => {
+                            return ToolResult::err(
+                                "Invalid line argument",
+                                "line must be a positive integer",
+                            );
+                        }
+                    },
+                };
                 let resolved = match resolve_under_home(ctx.home, raw) {
                     Ok(p) => p,
                     Err(err) => return ToolResult::err(err.to_string(), err.to_string()),
@@ -667,6 +687,19 @@ fn resolve_non_root_under_home(home: &Path, raw: &str) -> Result<PathBuf, String
         return Err("refusing to rename or trash the home directory root".to_string());
     }
     Ok(resolved)
+}
+
+fn json_as_u64_exact(value: &Value) -> Option<u64> {
+    const MAX_U64_EXCLUSIVE_F64: f64 = 18_446_744_073_709_551_616.0; // 2^64
+    if let Some(u) = value.as_u64() {
+        return Some(u);
+    }
+    let f = value.as_f64()?;
+    if f.is_finite() && f.fract() == 0.0 && (0.0..MAX_U64_EXCLUSIVE_F64).contains(&f) {
+        Some(f as u64)
+    } else {
+        None
+    }
 }
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> &'a str {

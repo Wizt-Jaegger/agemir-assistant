@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::audit::{AuditEntry, AuditLog};
 use crate::config::{AllowlistEntry, Language};
 use crate::ipc::{AgentEvent, AgentRequest, PrevExchange};
-use crate::memory::{MemoryOp, MemoryStore};
+use crate::memory::{MemoryOp, MemoryOpKind, MemoryStore};
 use crate::redact::redact_secrets;
 use crate::safety::RiskLevel;
 use crate::schema::{turn_response_schema, ModelTurn, TurnKind};
@@ -444,8 +444,17 @@ impl AgentLoop {
             phase: "saving_memory".to_string(),
         });
 
-        if !memory_ops.is_empty() {
-            let _ = memory.apply_ops(memory_ops, today, Some(audit));
+        let filtered_ops: Vec<MemoryOp> = memory_ops
+            .iter()
+            .filter(|op| {
+                !(matches!(op.op, MemoryOpKind::Add | MemoryOpKind::Replace)
+                    && (contains_registered_secret(&op.section, secret_refs)
+                        || contains_registered_secret(&op.text, secret_refs)))
+            })
+            .cloned()
+            .collect();
+        if !filtered_ops.is_empty() {
+            let _ = memory.apply_ops(&filtered_ops, today, Some(audit));
         }
         let redacted_user = redact_secrets(&req.transcript, secret_refs);
         let redacted_say = redact_secrets(&say, secret_refs);
@@ -579,6 +588,10 @@ fn build_system_prompt(
     }
     prompt.push_str(&registry.catalog_text());
     prompt
+}
+
+fn contains_registered_secret(text: &str, secrets: &[&str]) -> bool {
+    secrets.iter().any(|s| s.len() >= 4 && text.contains(s))
 }
 
 fn redact_json(value: &Value, secrets: &[&str]) -> Value {
