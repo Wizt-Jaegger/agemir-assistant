@@ -383,6 +383,13 @@
 
   {#if step === 1}
     <div class="stack" data-testid="wizard-step-1">
+      <img
+        class="wizard-brand-logo"
+        src="/emi-logo.svg"
+        alt="Emi — Agemir Assistant"
+        width="140"
+        height="199"
+      />
       <h1 class="section-title" style="font-size: 1.45rem;" data-testid="wizard-welcome-heading">
         {$t('wizard.welcome.heading')}
       </h1>

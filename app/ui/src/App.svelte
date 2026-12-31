@@ -215,7 +215,7 @@
   <div class="app-shell" data-testid="app-shell">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true"></div>
+        <img class="brand-mark-img" src="/emi-mark.svg" alt="" width="30" height="30" />
         <div>
           <div class="brand-title">{$t('app.title')}</div>
           <div class="brand-sub">{$t('app.subtitle')}</div>

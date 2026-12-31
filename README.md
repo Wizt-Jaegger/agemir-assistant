@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/brand/emi-logo.svg" alt="Emi — Agemir Assistant" width="220" />
+</p>
+
 # Agemir Assistant ("Emi")
 
 **[English](#english)** | **[Español](#español)**

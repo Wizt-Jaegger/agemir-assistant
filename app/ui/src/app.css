@@ -108,13 +108,22 @@ pre,
   gap: 0.7rem;
 }
 
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #e0f7ff 0%, var(--accent) 42%, #0c4a6e 100%);
-  box-shadow: 0 0 18px var(--accent-glow);
+.brand-mark-img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 10px var(--accent-glow));
   flex-shrink: 0;
+}
+
+.wizard-brand-logo {
+  display: block;
+  width: 140px;
+  height: auto;
+  aspect-ratio: 1161 / 1648;
+  object-fit: contain;
+  margin: 0 auto 1rem;
+  filter: drop-shadow(0 0 18px var(--accent-glow));
 }
 
 .brand-title {

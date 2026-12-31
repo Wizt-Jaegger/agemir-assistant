@@ -28,7 +28,7 @@ dependencies = [
 
 [[package]]
 name = "agemir-assistant"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs 7.0.0",
  "emi-core",
@@ -1266,7 +1266,7 @@ checksum = "4ef6b89e5b37196644d8796de5268852ff179b44e96276cf4290264843743bb7"
 
 [[package]]
 name = "emi-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs 7.0.0",
  "emi-core",
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "emi-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs 7.0.0",
  "emi-core",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "emi-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs 7.0.0",
  "hex",
@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "emi-llm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "emi-core",
  "llama-cpp-2",
@@ -1318,7 +1318,7 @@ dependencies = [
 
 [[package]]
 name = "emi-platform"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs 7.0.0",
  "emi-core",
@@ -1334,7 +1334,7 @@ dependencies = [
 
 [[package]]
 name = "emi-speech"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpal",
  "emi-core",
