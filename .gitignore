@@ -6,3 +6,5 @@ dist/
 *.onnx
 /models/
 .worktrees/
+app/src-tauri/binaries/
+app/src-tauri/gen/

@@ -7,6 +7,7 @@ members = [
     "crates/emi-speech",
     "crates/emi-agent",
     "crates/emi-cli",
+    "app/src-tauri",
 ]
 
 [workspace.package]
