@@ -142,6 +142,9 @@ impl SherpaSupertonicTts {
         language: Language,
     ) -> Result<SynthesizedAudio, SpeechError> {
         let normalized = normalize_supertonic_text(text);
+        if normalized.contains('\0') {
+            return Err(SpeechError::Tts("text contains NUL byte".to_string()));
+        }
         let mut extra = HashMap::new();
         extra.insert(
             "lang".to_string(),

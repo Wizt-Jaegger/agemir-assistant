@@ -27,6 +27,20 @@
     }
   }
 
+  function startCountdown(): void {
+    stopCountdown();
+    intervalId = setInterval(() => {
+      if (submitted || busy) {
+        return;
+      }
+      remainingSecs = Math.max(0, remainingSecs - 1);
+      if (remainingSecs === 0) {
+        stopCountdown();
+        void respond(false);
+      }
+    }, 1000);
+  }
+
   const totalSecs = $derived(Math.max(1, request.timeout_secs || 20));
   const progressPct = $derived(Math.max(0, Math.min(100, (remainingSecs / totalSecs) * 100)));
   const formattedArgs = $derived(JSON.stringify(request.args ?? {}, null, 2));
@@ -36,7 +50,7 @@
     if (risk === 'critical' || risk === 'high') {
       return 'badge-danger';
     }
-    if (risk === 'medium') {
+    if (risk === 'medium' || risk === 'confirm') {
       return 'badge-warning';
     }
     return 'badge-info';
@@ -91,6 +105,9 @@
     } catch (err) {
       errorMsg = String(err);
       busy = false;
+      if (!submitted && remainingSecs > 0) {
+        startCountdown();
+      }
     }
   }
 
@@ -103,17 +120,7 @@
     busy = false;
     errorMsg = null;
 
-    stopCountdown();
-    intervalId = setInterval(() => {
-      if (submitted || busy) {
-        return;
-      }
-      remainingSecs = Math.max(0, remainingSecs - 1);
-      if (remainingSecs === 0) {
-        stopCountdown();
-        void respond(false);
-      }
-    }, 1000);
+    startCountdown();
 
     return () => {
       stopCountdown();

@@ -191,7 +191,6 @@ fn copy_path_recursive(src: &Path, dst: &Path, meta: &std::fs::Metadata) -> std:
         Ok(())
     } else if ft.is_dir() {
         fs::create_dir(dst)?;
-        fs::set_permissions(dst, meta.permissions())?;
         for entry in fs::read_dir(src)? {
             let entry = entry?;
             let child_src = entry.path();
@@ -199,6 +198,7 @@ fn copy_path_recursive(src: &Path, dst: &Path, meta: &std::fs::Metadata) -> std:
             let child_meta = fs::symlink_metadata(&child_src)?;
             copy_path_recursive(&child_src, &child_dst, &child_meta)?;
         }
+        fs::set_permissions(dst, meta.permissions())?;
         Ok(())
     } else {
         fs::copy(src, dst)?;

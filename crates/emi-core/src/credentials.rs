@@ -42,10 +42,9 @@ fn load_creds_map(creds_path: &Path) -> io::Result<BTreeMap<String, String>> {
 /// provider env var (`OPENAI_API_KEY` / `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`)
 /// -> `AGEMIR_API_KEY` -> `credentials.toml`.
 pub fn resolve_api_key(kind: ProviderKind, creds_path: &Path) -> Option<String> {
-    if let Some(var_name) = provider_env_var(kind) {
-        if let Some(val) = non_empty_env(var_name) {
-            return Some(val);
-        }
+    let var_name = provider_env_var(kind)?;
+    if let Some(val) = non_empty_env(var_name) {
+        return Some(val);
     }
 
     if let Some(val) = non_empty_env(SHARED_API_KEY_ENV) {

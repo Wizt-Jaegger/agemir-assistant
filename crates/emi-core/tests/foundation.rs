@@ -107,11 +107,15 @@ fn test_credentials_0600_and_redaction() {
             Some("sk-openai-override")
         );
 
-        // Other providers still fall back to AGEMIR_API_KEY.
+        // Other cloud providers still fall back to AGEMIR_API_KEY.
         assert_eq!(
             resolve_api_key(ProviderKind::Gemini, &creds_path).as_deref(),
             Some("sk-agemir-override")
         );
+
+        // Local providers must never receive AGEMIR_API_KEY.
+        assert_eq!(resolve_api_key(ProviderKind::Llama, &creds_path), None);
+        assert_eq!(resolve_api_key(ProviderKind::Ollama, &creds_path), None);
     }
 
     // Storing another provider preserves OpenAI, and empty string removes only the target entry.
@@ -160,6 +164,8 @@ fn test_config_roundtrip_and_provider_scoping() {
     let defaults = AppConfig::load(&cfg_path).expect("load missing config");
     assert_eq!(defaults.language, Language::En);
     assert_eq!(defaults.provider, ProviderKind::Llama);
+    assert!(!defaults.onboarding_complete);
+    assert!(defaults.wake_variants.is_empty());
 
     let mut cfg = defaults;
     cfg.language = Language::Es;
@@ -175,6 +181,7 @@ fn test_config_roundtrip_and_provider_scoping() {
     cfg.cloud_consent_given = true;
     cfg.tts_voice = Some("es_ES".to_string());
     cfg.autostart = true;
+    cfg.onboarding_complete = true;
     cfg.allowlist = vec![AllowlistEntry {
         program: "echo".to_string(),
         args: vec!["hi".to_string()],

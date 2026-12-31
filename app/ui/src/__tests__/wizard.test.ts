@@ -27,6 +27,7 @@ function baseConfig(overrides: Partial<ConfigDto> = {}): ConfigDto {
     tts_voice: null,
     autostart: false,
     allowlist: [],
+    onboarding_complete: false,
     api_key_set: false,
     provider_api_keys_set: {
       openai: false,
@@ -176,6 +177,7 @@ describe('Wizard.svelte', () => {
         expect.objectContaining({
           config: expect.objectContaining({
             autostart: true,
+            onboarding_complete: true,
             wake_variants: ['ok emi', 'okay emi', 'ok emi renewed', 'ok emmy', 'okay amy']
           })
         })
@@ -217,11 +219,65 @@ describe('Wizard.svelte', () => {
         expect.objectContaining({
           config: expect.objectContaining({
             provider: 'llama',
-            cloud_consent_given: false
+            cloud_consent_given: false,
+            onboarding_complete: true,
+            wake_variants: ['ok emi']
           })
         })
       );
       expect(onComplete).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('marks failing download asset as error and resets preferCloud on GGUF import', async () => {
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case 'run_benchmark':
+          return lowRamReport;
+        case 'download_model':
+          throw new Error('network down');
+        case 'import_local_gguf':
+          return '/models/custom.gguf';
+        default:
+          return null;
+      }
+    });
+
+    render(Wizard, {
+      props: {
+        config: baseConfig(),
+        initialStep: 4
+      }
+    });
+
+    await fireEvent.click(screen.getByTestId('benchmark-run'));
+    await waitFor(() => {
+      expect(screen.getByTestId('benchmark-result')).toBeInTheDocument();
+    });
+    // Step 5: cloud recommendation is active; jump to Step 6.
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    expect(screen.getByTestId('cloud-recommendation')).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+
+    // Failing download marks the first asset badge as Error.
+    await fireEvent.click(screen.getByTestId('download-models-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('download-progress-whisper-tiny-encoder')).toHaveTextContent(
+        /error/i
+      );
+    });
+
+    // Importing a local GGUF resets preferCloud and selects tier card again.
+    await fireEvent.input(screen.getByTestId('gguf-import-path'), {
+      target: { value: '/tmp/custom.gguf' }
+    });
+    await fireEvent.click(screen.getByTestId('gguf-import-btn'));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith('import_local_gguf', { path: '/tmp/custom.gguf' });
+    });
+
+    await fireEvent.click(screen.getByTestId('wizard-back'));
+    const tierList = screen.getByTestId('tier-recommendation');
+    expect(tierList.querySelector('.option-card.selected')).not.toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 
-const driverPort = Number(process.env.EMI_TAURI_DRIVER_PORT ?? '4444');
+const driverPort = Number(process.env.EMI_TAURI_DRIVER_PORT || '4444');
 const exeExt = process.platform === 'win32' ? '.exe' : '';
 
 function resolveAppBinary(): string {
@@ -57,7 +57,17 @@ function cleanup(): void {
   }
   cleanedUp = true;
   if (tauriDriver && !tauriDriver.killed) {
-    tauriDriver.kill('SIGTERM');
+    if (process.platform === 'win32' && tauriDriver.pid) {
+      try {
+        spawnSync('taskkill', ['/T', '/F', '/PID', String(tauriDriver.pid)], {
+          stdio: 'ignore'
+        });
+      } catch {
+        tauriDriver.kill();
+      }
+    } else {
+      tauriDriver.kill('SIGTERM');
+    }
     tauriDriver = null;
   }
   if (tempConfigDir) {

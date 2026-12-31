@@ -325,6 +325,8 @@ fn test_allowlist_exact_match_blocks_interpreter_smuggling() {
         ("fdisk", vec!["/dev/sda"]),
         ("parted", vec!["/dev/sda"]),
         ("del", vec!["/s", "C:\\"]),
+        ("del", vec!["/s", "C:\\*"]),
+        ("del", vec!["/s", "C:\\*.*"]),
     ];
 
     for (prog, raw_args) in blocked_cases {
@@ -644,6 +646,51 @@ fn test_tool_policies_redaction_memory_and_truncation() {
             .0,
         RiskLevel::Blocked
     );
+    // Wrong JSON types on find_files / run_cli arguments must fail closed as Blocked.
+    assert_eq!(
+        registry
+            .classify_risk(
+                "find_files",
+                &json!({"query": "x", "folder": 123}),
+                &home,
+                &[]
+            )
+            .0,
+        RiskLevel::Blocked
+    );
+    assert_eq!(
+        registry
+            .classify_risk(
+                "run_cli",
+                &json!({"program": "echo", "args": "bad"}),
+                &home,
+                &[]
+            )
+            .0,
+        RiskLevel::Blocked
+    );
+    assert_eq!(
+        registry
+            .classify_risk(
+                "run_cli",
+                &json!({"program": "echo", "args": ["ok", 42]}),
+                &home,
+                &[]
+            )
+            .0,
+        RiskLevel::Blocked
+    );
+    assert_eq!(
+        registry
+            .classify_risk(
+                "run_cli",
+                &json!({"program": "echo", "args": [], "cwd": 123}),
+                &home,
+                &[]
+            )
+            .0,
+        RiskLevel::Blocked
+    );
     assert_eq!(
         classify_cli_command(
             "del",
@@ -810,4 +857,133 @@ fn test_float_encoded_integers_and_opaque_memory_secret_filter() {
         "opaque secret leaked into notes.md: {notes}"
     );
     assert!(notes.contains("Likes dark mode"));
+}
+
+struct FailingVolumeBackend;
+
+impl DesktopBackend for FailingVolumeBackend {
+    fn open_app(&self, _name: &str) -> Result<String, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+    fn close_app(&self, _name: &str, _force: bool) -> Result<String, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+    fn list_running_apps(&self) -> Result<Vec<RunningApp>, BackendError> {
+        Ok(Vec::new())
+    }
+    fn list_installed_apps(&self) -> Result<Vec<InstalledApp>, BackendError> {
+        Ok(Vec::new())
+    }
+    fn set_volume(&self, _level_pct: u8) -> Result<String, BackendError> {
+        Err(BackendError::new("audio backend unavailable"))
+    }
+    fn set_mute(&self, _muted: bool) -> Result<String, BackendError> {
+        Ok("ok".to_string())
+    }
+    fn open_url(&self, _url: &str) -> Result<String, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+    fn media_control(
+        &self,
+        _action: MediaAction,
+        _player: MediaPlayerTarget,
+    ) -> Result<String, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+    fn open_folder(&self, _path: &Path) -> Result<String, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+    fn find_files(&self, _query: &str, _folder: &Path) -> Result<Vec<PathBuf>, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+    fn create_folder(&self, _path: &Path) -> Result<String, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+    fn rename_path(&self, _from: &Path, _to: &Path) -> Result<String, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+    fn move_to_trash(&self, _path: &Path) -> Result<String, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+    fn vscode_open(&self, _path: &Path, _line: Option<u32>) -> Result<String, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+    fn run_cli(
+        &self,
+        _program: &str,
+        _args: &[String],
+        _cwd: &Path,
+    ) -> Result<CliOutput, BackendError> {
+        Err(BackendError::new("boom"))
+    }
+}
+
+#[test]
+fn test_memory_ops_skipped_on_blocked_denied_and_failed_calls() {
+    let root = TempDir::new("emi-mem-op-gating");
+    let home = root.path().join("home");
+    fs::create_dir_all(&home).expect("create home");
+    fs::write(home.join("doc.txt"), "hello").expect("write doc");
+
+    let memory = MemoryStore::new(root.path().join("memory"));
+    let audit = AuditLog::new(root.path().join("audit.jsonl"));
+    let backend = FailingVolumeBackend;
+
+    let mut model = ScriptedModel::from_values(vec![
+        json!({
+            "kind": "call",
+            "tool": "open_url",
+            "args": { "url": "file:///etc/passwd" },
+            "say": "",
+            "memory_ops": [{ "op": "add", "file": "notes", "section": "General", "text": "from-blocked", "match": "" }]
+        }),
+        json!({
+            "kind": "call",
+            "tool": "move_to_trash",
+            "args": { "path": "doc.txt" },
+            "say": "",
+            "memory_ops": [{ "op": "add", "file": "notes", "section": "General", "text": "from-denied", "match": "" }]
+        }),
+        json!({
+            "kind": "call",
+            "tool": "set_volume",
+            "args": { "level_pct": 25 },
+            "say": "",
+            "memory_ops": [{ "op": "add", "file": "notes", "section": "General", "text": "from-failed", "match": "" }]
+        }),
+        json!({
+            "kind": "call",
+            "tool": "mute",
+            "args": { "muted": true },
+            "say": "",
+            "memory_ops": [{ "op": "add", "file": "notes", "section": "General", "text": "from-ok-call", "match": "" }]
+        }),
+        json!({
+            "kind": "done",
+            "tool": "",
+            "args": {},
+            "say": "Muted.",
+            "memory_ops": [{ "op": "add", "file": "notes", "section": "General", "text": "from-done", "match": "" }]
+        }),
+    ]);
+
+    let mut agent = AgentLoop::new(&home, Vec::new());
+    let req = sample_request("req-mem-gating", "do things", Language::En);
+    let result = agent.run(
+        &req,
+        &mut model,
+        &backend,
+        &memory,
+        &audit,
+        &mut |_| false,
+        &mut |_| {},
+    );
+    assert!(result.ok);
+
+    let notes = fs::read_to_string(memory.root().join("notes.md")).expect("read notes.md");
+    assert!(!notes.contains("from-blocked"));
+    assert!(!notes.contains("from-denied"));
+    assert!(!notes.contains("from-failed"));
+    assert!(notes.contains("from-ok-call"));
+    assert!(notes.contains("from-done"));
 }

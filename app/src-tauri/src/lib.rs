@@ -179,8 +179,10 @@ pub fn run() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let startup_flags = parse_cli_flags(&raw_args);
     let paths = AppPaths::from_env();
+    let config_exists = paths.config_path.exists();
     let initial_cfg = AppConfig::load(&paths.config_path).unwrap_or_default();
     let initial_lang = initial_cfg.language;
+    let is_first_run = !config_exists || !initial_cfg.onboarding_complete;
 
     let mute_key = mute_shortcut();
     let kill_key = kill_shortcut();
@@ -236,7 +238,7 @@ pub fn run() {
             if startup_flags.simulate {
                 eprintln!("info: starting Agemir Assistant in offline --simulate mode");
             }
-            if startup_flags.settings {
+            if startup_flags.settings || is_first_run {
                 show_settings_window(handle);
             }
             Ok(())

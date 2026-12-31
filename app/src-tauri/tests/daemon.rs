@@ -103,6 +103,8 @@ fn test_ipc_config_never_exposes_api_key() {
     }
 
     let dto = get_config_dto(&paths).expect("get_config_dto");
+    assert!(!dto.onboarding_complete);
+    assert!(dto.wake_variants.is_empty());
     let encoded = serde_json::to_string(&dto).expect("serialize ConfigDto");
 
     assert!(

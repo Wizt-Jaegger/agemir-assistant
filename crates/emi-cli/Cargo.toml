@@ -9,7 +9,6 @@ description = "Headless CLI for Agemir Assistant (Emi): ask, simulate, bench, an
 [features]
 default = []
 llama = ["emi-llm/llama"]
-sherpa = ["emi-speech/sherpa"]
 
 [dependencies]
 emi-core = { path = "../emi-core" }

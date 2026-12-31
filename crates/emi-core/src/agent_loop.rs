@@ -208,9 +208,8 @@ impl AgentLoop {
                 }
             };
 
-            collected_memory_ops.extend(parsed_turn.memory_ops);
-
             if parsed_turn.kind == TurnKind::Done {
+                collected_memory_ops.extend(parsed_turn.memory_ops);
                 let say = if parsed_turn.say.trim().is_empty() {
                     localized_default_done(req.language)
                 } else {
@@ -324,25 +323,25 @@ impl AgentLoop {
                         user_prompt.push_str(&format!(
                             "\n\n[Tool {tool} DENIED]: user declined confirmation"
                         ));
-                    } else {
-                        self.execute_and_record(
-                            req,
-                            &call_id,
-                            &tool,
-                            &args,
-                            &redacted_args,
-                            RiskLevel::Confirm,
-                            true,
-                            backend,
-                            audit,
-                            emit,
-                            &secret_refs,
-                            &mut user_prompt,
-                        );
+                    } else if self.execute_and_record(
+                        req,
+                        &call_id,
+                        &tool,
+                        &args,
+                        &redacted_args,
+                        RiskLevel::Confirm,
+                        true,
+                        backend,
+                        audit,
+                        emit,
+                        &secret_refs,
+                        &mut user_prompt,
+                    ) {
+                        collected_memory_ops.extend(parsed_turn.memory_ops);
                     }
                 }
                 RiskLevel::Safe => {
-                    self.execute_and_record(
+                    if self.execute_and_record(
                         req,
                         &call_id,
                         &tool,
@@ -355,7 +354,9 @@ impl AgentLoop {
                         emit,
                         &secret_refs,
                         &mut user_prompt,
-                    );
+                    ) {
+                        collected_memory_ops.extend(parsed_turn.memory_ops);
+                    }
                 }
             }
         }
@@ -376,7 +377,7 @@ impl AgentLoop {
         emit: &mut dyn FnMut(&AgentEvent),
         secret_refs: &[&str],
         user_prompt: &mut String,
-    ) {
+    ) -> bool {
         emit(&AgentEvent::Status {
             phase: "running_tool".to_string(),
         });
@@ -423,6 +424,7 @@ impl AgentLoop {
 
         let tag = if result.ok { "OK" } else { "ERROR" };
         user_prompt.push_str(&format!("\n\n[Tool {tool} {tag}]: {summary}\n{output}"));
+        result.ok
     }
 
     #[allow(clippy::too_many_arguments)]

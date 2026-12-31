@@ -101,6 +101,8 @@ pub struct AppConfig {
     pub tts_voice: Option<String>,
     pub autostart: bool,
     pub allowlist: Vec<AllowlistEntry>,
+    #[serde(default)]
+    pub onboarding_complete: bool,
 }
 
 impl Default for AppConfig {
@@ -108,7 +110,7 @@ impl Default for AppConfig {
         Self {
             language: Language::En,
             wake_phrase: DEFAULT_WAKE_PHRASE.to_string(),
-            wake_variants: vec![DEFAULT_WAKE_PHRASE.to_string()],
+            wake_variants: Vec::new(),
             wake_device: None,
             wake_threshold: DEFAULT_WAKE_THRESHOLD,
             selected_tier: ModelTier::Tier1,
@@ -120,6 +122,7 @@ impl Default for AppConfig {
             tts_voice: None,
             autostart: false,
             allowlist: Vec::new(),
+            onboarding_complete: false,
         }
     }
 }

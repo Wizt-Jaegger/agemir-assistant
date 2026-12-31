@@ -130,6 +130,8 @@ pub struct ConfigDto {
     pub tts_voice: Option<String>,
     pub autostart: bool,
     pub allowlist: Vec<AllowlistEntry>,
+    #[serde(default)]
+    pub onboarding_complete: bool,
     pub api_key_set: bool,
     pub provider_api_keys_set: BTreeMap<String, bool>,
     #[serde(default)]
@@ -221,6 +223,7 @@ pub fn get_config_dto_with_simulate(paths: &AppPaths, simulate: bool) -> Result<
         tts_voice: cfg.tts_voice,
         autostart: cfg.autostart,
         allowlist: cfg.allowlist,
+        onboarding_complete: cfg.onboarding_complete,
         api_key_set,
         provider_api_keys_set,
         simulate,

@@ -185,7 +185,7 @@
     }
   }
 
-  async function persistProvider(): Promise<void> {
+  async function persistProvider(): Promise<boolean> {
     providerNotice = null;
     providerError = null;
     try {
@@ -194,8 +194,10 @@
       await saveConfig(draft);
       providerNotice = $t('settings.providerSaved');
       onSaved?.(draft);
+      return true;
     } catch (err) {
       providerError = $t('settings.providerError', { error: String(err) });
+      return false;
     }
   }
 
@@ -209,7 +211,7 @@
     await persistProvider();
   }
 
-  async function persistAllSettings(): Promise<void> {
+  async function persistAllSettings(): Promise<boolean> {
     saveNotice = null;
     saveError = null;
     try {
@@ -218,18 +220,21 @@
       await saveConfig(draft);
       saveNotice = $t('settings.savedNotice');
       onSaved?.(draft);
+      return true;
     } catch (err) {
       saveError = $t('settings.saveError', { error: String(err) });
+      return false;
     }
   }
 
   async function handleConsentConfirm(): Promise<void> {
     consentOpen = false;
+    const prevConsent = draft.cloud_consent_given;
     draft.cloud_consent_given = true;
-    if (pendingSaveAction === 'all') {
-      await persistAllSettings();
-    } else {
-      await persistProvider();
+    const ok =
+      pendingSaveAction === 'all' ? await persistAllSettings() : await persistProvider();
+    if (!ok) {
+      draft.cloud_consent_given = prevConsent;
     }
   }
 
@@ -461,19 +466,21 @@
         </div>
       </div>
 
-      <div class="field">
-        <label class="field-label" for="settings-provider-base-url">
-          {$t('settings.providerBaseUrlLabel')}
-        </label>
-        <input
-          id="settings-provider-base-url"
-          type="text"
-          class="input mono"
-          data-testid="provider-base-url"
-          value={currentBaseUrl}
-          oninput={(e) => updateProviderBaseUrl((e.currentTarget as HTMLInputElement).value)}
-        />
-      </div>
+      {#if draft.provider !== 'llama'}
+        <div class="field">
+          <label class="field-label" for="settings-provider-base-url">
+            {$t('settings.providerBaseUrlLabel')}
+          </label>
+          <input
+            id="settings-provider-base-url"
+            type="text"
+            class="input mono"
+            data-testid="provider-base-url"
+            value={currentBaseUrl}
+            oninput={(e) => updateProviderBaseUrl((e.currentTarget as HTMLInputElement).value)}
+          />
+        </div>
+      {/if}
 
       {#if selectedIsCloud}
         <div class="field">
@@ -597,7 +604,7 @@
               </tr>
             </thead>
             <tbody>
-              {#each auditEntries as entry (`${entry.request_id}-${entry.ts}`)}
+              {#each auditEntries as entry, idx (`${entry.request_id}-${entry.ts}-${idx}`)}
                 <tr>
                   <td class="mono">{entry.ts}</td>
                   <td class="mono">{entry.tool}</td>

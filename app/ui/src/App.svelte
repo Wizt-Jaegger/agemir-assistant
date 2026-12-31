@@ -124,7 +124,7 @@
         config = loaded;
         simulate = Boolean(loaded.simulate);
         setLocale(loaded.language);
-        view = loaded.wake_variants.length === 0 ? 'wizard' : 'settings';
+        view = !loaded.onboarding_complete ? 'wizard' : 'settings';
       } catch (err) {
         loadError = String(err);
         const fallback = defaultConfigDto();
@@ -275,7 +275,7 @@
           {micLevel}
           {downloadProgress}
           onComplete={handleWizardComplete}
-          onCancel={config.wake_variants.length > 0 ? () => (view = 'settings') : undefined}
+          onCancel={config.onboarding_complete ? () => (view = 'settings') : undefined}
         />
       {:else}
         <Settings

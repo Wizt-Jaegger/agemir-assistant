@@ -9,6 +9,9 @@ Local-first, privacy-first bilingual (**EN / ES**) voice-activated desktop assis
 <a id="english"></a>
 ## English
 
+> [!NOTE]
+> **Current Status (Foundation Milestone):** The core Rust architecture, IPC protocol, security primitives, Svelte 5 UI, offline simulation pipeline (`--simulate` / `emi-cli`), and packaging/CI workflows are implemented and tested. Wiring the live `cpal`/`SpeechPipeline` background microphone loop and real `sherpa-onnx` wake enrollment inside `app/src-tauri` is the next milestone before tagging a public `v1.0` release.
+
 ### Features
 
 - **Zero-setup local voice assistant:** Single installer per OS (Linux AppImage, Windows NSIS `setup.exe`) with embedded `llama.cpp` — no separate Ollama, Python, or Node.js runtime required.
@@ -150,6 +153,9 @@ AddressSanitizer checks run via `.github/workflows/asan.yml` on Linux nightly (`
 
 <a id="español"></a>
 ## Español
+
+> [!NOTE]
+> **Estado actual (Hito de base):** La arquitectura central en Rust, el protocolo IPC, las primitivas de seguridad, la interfaz en Svelte 5, la simulación offline (`--simulate` / `emi-cli`) y los pipelines de empaquetado/CI están implementados y probados. Integrar el bucle en vivo del micrófono (`cpal`/`SpeechPipeline`) y el registro real de activación con `sherpa-onnx` dentro de `app/src-tauri` es el siguiente hito antes de publicar la etiqueta `v1.0`.
 
 ### Características
 

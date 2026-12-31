@@ -303,7 +303,9 @@ fn execute_request(
 
     let spec = ProviderSpec {
         kind: cfg.provider,
-        model_path: None,
+        model_path: (cfg.provider == ProviderKind::Llama)
+            .then(|| cfg.model_for(ProviderKind::Llama).map(str::to_string))
+            .flatten(),
         base_url: cfg.active_base_url().map(str::to_string),
         model: cfg.active_model().map(str::to_string),
         n_ctx: DEFAULT_N_CTX,
@@ -376,7 +378,9 @@ fn run_agent_with_model(
         prev_exchange: None,
         provider: ProviderSpec {
             kind: cfg.provider,
-            model_path: None,
+            model_path: (cfg.provider == ProviderKind::Llama)
+                .then(|| cfg.model_for(ProviderKind::Llama).map(str::to_string))
+                .flatten(),
             base_url: cfg.active_base_url().map(str::to_string),
             model: cfg.active_model().map(str::to_string),
             n_ctx: DEFAULT_N_CTX,

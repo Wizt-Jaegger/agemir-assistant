@@ -45,6 +45,7 @@ export interface AppConfig {
   tts_voice: string | null;
   autostart: boolean;
   allowlist: AllowlistEntry[];
+  onboarding_complete: boolean;
 }
 
 export interface ConfigDto extends AppConfig {
@@ -225,7 +226,8 @@ export function toAppConfig(dto: ConfigDto): AppConfig {
     cloud_consent_given: dto.cloud_consent_given,
     tts_voice: dto.tts_voice,
     autostart: dto.autostart,
-    allowlist: dto.allowlist.map((entry) => ({ program: entry.program, args: [...entry.args] }))
+    allowlist: dto.allowlist.map((entry) => ({ program: entry.program, args: [...entry.args] })),
+    onboarding_complete: dto.onboarding_complete
   };
 }
 
@@ -245,6 +247,7 @@ export function defaultConfigDto(): ConfigDto {
     tts_voice: null,
     autostart: false,
     allowlist: [],
+    onboarding_complete: false,
     api_key_set: false,
     provider_api_keys_set: {
       openai: false,

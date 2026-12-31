@@ -46,6 +46,10 @@ fn test_memory_secret_filter_rejects_sensitive_data() {
         "Google key AIzaSyFakeKey1234567890",
         "GitHub ghp_1234567890abcdefghij token",
         "Slack bot xoxb-1234567890-abcdef",
+        "key_sk-proj-123456",
+        "my_AIzaSy12345",
+        "tok_ghp_abcdef1234",
+        "bot_xoxb-123456",
         "Auth header Bearer eyJhbGciOiJIUzI1NiJ9.fake",
         "-----BEGIN PRIVATE KEY-----",
         "-----BEGIN RSA PRIVATE KEY-----",
@@ -441,6 +445,12 @@ fn test_load_prompt_context_caps_total_bytes() {
 fn test_audit_log_redacts_secrets() {
     let dir = TempDir::new("emi-audit-log");
     let path = dir.path().join("audit.jsonl");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(&path, "").expect("pre-create audit.jsonl");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).expect("set 0644");
+    }
     let log = AuditLog::new(&path);
 
     let secret = "super-secret-api-key-98765";
@@ -474,6 +484,20 @@ fn test_audit_log_redacts_secrets() {
 
     log.append(&entry1, &[secret]).expect("append entry1");
     log.append(&entry2, &[secret]).expect("append entry2");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&path)
+            .expect("audit metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            mode, 0o600,
+            "audit.jsonl permissions must be tightened to 0600"
+        );
+    }
 
     let raw = fs::read_to_string(&path).expect("read raw audit.jsonl");
     assert!(!raw.contains(secret), "audit.jsonl leaked secret");

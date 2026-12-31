@@ -200,8 +200,10 @@
   async function startDownloads(): Promise<void> {
     downloading = true;
     downloadError = null;
+    let currentAsset: ModelAssetSpec | null = null;
     try {
       for (const asset of downloadableAssets) {
+        currentAsset = asset;
         localProgress = {
           ...localProgress,
           [asset.id]: {
@@ -226,6 +228,17 @@
         };
       }
     } catch (err) {
+      if (currentAsset) {
+        localProgress = {
+          ...localProgress,
+          [currentAsset.id]: {
+            id: currentAsset.id,
+            downloaded_bytes: 0,
+            total_bytes: currentAsset.sizeBytes,
+            status: 'error'
+          }
+        };
+      }
       downloadError = $t('wizard.models.downloadError', { error: String(err) });
     } finally {
       downloading = false;
@@ -241,6 +254,8 @@
     importError = null;
     try {
       const imported = await importLocalGguf(trimmed);
+      preferCloud = false;
+      cloudDeferredSelected = false;
       draft.provider = 'llama';
       draft.provider_models = { ...draft.provider_models, llama: imported };
       importStatus = $t('wizard.models.importSuccess', { path: imported });
@@ -302,13 +317,24 @@
     saveError = null;
     try {
       const cleanedVariants = takes.map((v) => v.trim()).filter((v) => v.length > 0);
+      const existingVariants = draft.wake_variants.filter((v) => v.trim().length > 0);
+      const wakePhrase = draft.wake_phrase.trim();
+      const finalVariants =
+        cleanedVariants.length > 0
+          ? cleanedVariants
+          : existingVariants.length > 0
+            ? existingVariants
+            : wakePhrase
+              ? [wakePhrase]
+              : [];
       const payload: AppConfig = {
         ...draft,
         provider:
           isCloudProvider(draft.provider) && !draft.cloud_consent_given
             ? 'llama'
             : draft.provider,
-        wake_variants: cleanedVariants.length > 0 ? cleanedVariants : draft.wake_variants
+        wake_variants: finalVariants,
+        onboarding_complete: true
       };
       await saveConfig(payload);
       onComplete?.(payload);

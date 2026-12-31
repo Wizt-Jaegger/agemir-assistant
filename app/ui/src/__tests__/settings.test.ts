@@ -27,6 +27,7 @@ function configWithKeys(overrides: Partial<ConfigDto> = {}): ConfigDto {
     tts_voice: null,
     autostart: false,
     allowlist: [{ program: 'ls', args: ['-la'] }],
+    onboarding_complete: true,
     api_key_set: true,
     provider_api_keys_set: {
       openai: true,
@@ -177,5 +178,44 @@ describe('Settings.svelte', () => {
     await waitFor(() => {
       expect(screen.getByTestId('allowlist-list')).toHaveTextContent('whoami');
     });
+  });
+
+  it('hides base URL for llama and reverts cloud_consent_given if save_config fails', async () => {
+    render(Settings, {
+      props: {
+        config: configWithKeys({ provider: 'llama', cloud_consent_given: false })
+      }
+    });
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith('read_audit_log', { limit: 100 });
+    });
+
+    // Base URL input must be hidden for llama.
+    expect(screen.queryByTestId('provider-base-url')).not.toBeInTheDocument();
+
+    // Switching to gemini shows base URL input.
+    const providerSelect = screen.getByTestId('provider-select') as HTMLSelectElement;
+    await fireEvent.change(providerSelect, { target: { value: 'gemini' } });
+    expect(screen.getByTestId('provider-base-url')).toBeInTheDocument();
+
+    // Fail save_config after confirming consent modal; consent must revert.
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'save_config') {
+        throw new Error('disk full');
+      }
+      return null;
+    });
+
+    await fireEvent.click(screen.getByTestId('provider-save-btn'));
+    await fireEvent.click(screen.getByTestId('cloud-consent-confirm'));
+
+    await waitFor(() => {
+      expect(screen.getByText(/disk full/i)).toBeInTheDocument();
+    });
+
+    // Re-clicking Save must re-open CloudConsentModal since consent was reverted.
+    await fireEvent.click(screen.getByTestId('provider-save-btn'));
+    expect(screen.getByTestId('cloud-consent-modal')).toBeInTheDocument();
   });
 });

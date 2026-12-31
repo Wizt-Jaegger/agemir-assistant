@@ -37,6 +37,7 @@ impl ReqwestTransport {
     /// Builds a reusable blocking HTTP client backed by `rustls`.
     pub fn new() -> Result<Self, ModelError> {
         let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|err| ModelError::new(format!("failed to build HTTP client: {err}")))?;
         Ok(Self { client })

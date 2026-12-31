@@ -49,6 +49,9 @@ pub(crate) fn run_cli_direct_capped(
     if trimmed.is_empty() {
         return Err(PlatformError::new("program name must not be empty"));
     }
+    let deadline = Instant::now()
+        .checked_add(timeout)
+        .ok_or_else(|| PlatformError::new("timeout duration overflows Instant"))?;
 
     let mut child = Command::new(trimmed)
         .args(args)
@@ -68,7 +71,6 @@ pub(crate) fn run_cli_direct_capped(
         .take()
         .map(|r| spawn_bounded_reader(r, max_bytes));
 
-    let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,

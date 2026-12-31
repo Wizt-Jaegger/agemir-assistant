@@ -298,7 +298,16 @@ impl ToolRegistry {
                 }
             }
             "find_files" => {
-                let raw = args.get("folder").and_then(Value::as_str).unwrap_or(".");
+                let raw = match args.get("folder") {
+                    None => ".",
+                    Some(Value::String(s)) => s.as_str(),
+                    Some(_) => {
+                        return (
+                            RiskLevel::Blocked,
+                            "folder argument must be a string".to_string(),
+                        );
+                    }
+                };
                 match resolve_under_home(home, raw) {
                     Ok(_) => (
                         RiskLevel::Safe,
@@ -335,18 +344,38 @@ impl ToolRegistry {
                 let Some(program) = args.get("program").and_then(Value::as_str) else {
                     return (RiskLevel::Blocked, "missing program argument".to_string());
                 };
-                let cli_args: Vec<String> = args
-                    .get("args")
-                    .and_then(Value::as_array)
-                    .map(|items| {
-                        items
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .map(ToOwned::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let cwd = args.get("cwd").and_then(Value::as_str).map(Path::new);
+                let cli_args: Vec<String> = match args.get("args") {
+                    None => Vec::new(),
+                    Some(Value::Array(items)) => {
+                        let mut parsed = Vec::with_capacity(items.len());
+                        for item in items {
+                            let Some(s) = item.as_str() else {
+                                return (
+                                    RiskLevel::Blocked,
+                                    "run_cli args elements must be strings".to_string(),
+                                );
+                            };
+                            parsed.push(s.to_owned());
+                        }
+                        parsed
+                    }
+                    Some(_) => {
+                        return (
+                            RiskLevel::Blocked,
+                            "run_cli args must be an array of strings".to_string(),
+                        );
+                    }
+                };
+                let cwd = match args.get("cwd") {
+                    None => None,
+                    Some(Value::String(s)) => Some(Path::new(s.as_str())),
+                    Some(_) => {
+                        return (
+                            RiskLevel::Blocked,
+                            "run_cli cwd argument must be a string".to_string(),
+                        );
+                    }
+                };
                 let decision = classify_cli_command(program, &cli_args, allowlist, home, cwd);
                 (decision.risk, decision.reason)
             }

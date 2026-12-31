@@ -72,6 +72,11 @@ impl AuditLog {
         }
 
         let mut file = options.open(&self.path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
         writeln!(file, "{line}")?;
         file.flush()
     }

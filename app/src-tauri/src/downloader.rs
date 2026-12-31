@@ -285,8 +285,13 @@ pub fn stream_to_verified_file<R: Read>(
             if read == 0 {
                 break;
             }
+            downloaded = downloaded.saturating_add(read as u64);
+            if total_bytes > 0 && downloaded > total_bytes {
+                return Err(DownloadError::InvalidImport(format!(
+                    "download for '{model_id}' exceeded expected size of {total_bytes} bytes"
+                )));
+            }
             tmp_file.write_all(&buf[..read])?;
-            downloaded += read as u64;
             if downloaded.saturating_sub(last_reported) >= PROGRESS_EMIT_STEP_BYTES {
                 last_reported = downloaded;
                 on_progress(DownloadProgress {
@@ -372,6 +377,7 @@ pub fn import_local_gguf(src: &Path, dest_dir: &Path) -> Result<PathBuf, Downloa
         tmp_file.flush()?;
         tmp_file.sync_all()?;
         drop(tmp_file);
+        drop(src_file);
         fs::rename(&tmp_path, &dest_path)?;
         Ok(dest_path)
     })();
@@ -473,5 +479,23 @@ mod tests {
             !downgraded_hit.load(Ordering::Acquire),
             "client must never follow redirect to http:// target"
         );
+    }
+
+    #[test]
+    fn stream_to_verified_file_aborts_when_exceeding_total_bytes() {
+        let dir = std::env::temp_dir().join(format!("agemir-dl-oversize-{}", Uuid::new_v4()));
+        let dest = dir.join("model.gguf");
+        let payload = b"0123456789abcdef";
+        let mut cursor = io::Cursor::new(payload.as_slice());
+        let expected_sha = "0000000000000000000000000000000000000000000000000000000000000000";
+
+        let err = stream_to_verified_file(&mut cursor, "m", &dest, expected_sha, 8, |_| {})
+            .expect_err("oversized stream must abort");
+        assert!(err.to_string().contains("exceeded expected size"));
+        assert!(!dest.exists());
+        if dir.exists() {
+            assert_eq!(fs::read_dir(&dir).expect("read dir").count(), 0);
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 }

@@ -131,4 +131,34 @@ describe('ConfirmPopup.svelte', () => {
       expect(onResolved).toHaveBeenCalledWith(true);
     });
   });
+
+  it('uses badge-warning for confirm risk and restarts countdown if onRemember throws', async () => {
+    vi.useFakeTimers();
+    const onRemember = vi.fn().mockRejectedValue(new Error('save failed'));
+    const onResolved = vi.fn();
+
+    render(ConfirmPopup, {
+      props: {
+        request: { ...sampleRequest, risk: 'confirm', timeout_secs: 5 },
+        onRemember,
+        onResolved
+      }
+    });
+
+    expect(screen.getByTestId('confirm-risk-badge')).toHaveClass('badge-warning');
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await fireEvent.click(screen.getByTestId('confirm-remember'));
+    await vi.waitFor(() => {
+      expect(screen.getByText(/save failed/i)).toBeInTheDocument();
+    });
+
+    // Remaining countdown (3s) must resume and auto-deny.
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(mockInvoke).toHaveBeenCalledWith('submit_confirmation', {
+      callId: 'call-abc-123',
+      approved: false
+    });
+    expect(onResolved).toHaveBeenCalledWith(false);
+  });
 });

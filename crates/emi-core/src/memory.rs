@@ -314,7 +314,7 @@ fn secret_matchers() -> &'static SecretMatchers {
     static MATCHERS: OnceLock<SecretMatchers> = OnceLock::new();
     MATCHERS.get_or_init(|| SecretMatchers {
         api_key: Regex::new(
-            r"(?i)\bsk-[0-9A-Za-z_.-]{4,}|\bAIza[0-9A-Za-z_.-]{4,}|\bghp_[0-9A-Za-z_.-]{4,}|\bxoxb-[0-9A-Za-z_.-]{4,}",
+            r"(?i)(?:^|[^A-Za-z0-9])(?:sk-[0-9A-Za-z_.-]{4,}|AIza[0-9A-Za-z_.-]{4,}|ghp_[0-9A-Za-z_.-]{4,}|xoxb-[0-9A-Za-z_.-]{4,})",
         )
         .expect("valid api_key regex"),
         bearer: Regex::new(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{4,}")

@@ -379,8 +379,12 @@ fn is_root_or_home_target(target: &str, home: &Path, cwd: &Path) -> bool {
         return true;
     }
 
-    // Strip trailing wildcards like /* or \* for root/home comparisons.
-    if let Some(stripped) = t.strip_suffix("/*").or_else(|| t.strip_suffix("\\*")) {
+    // Strip trailing wildcards like /*, \*, or \*.* for root/home comparisons.
+    if let Some(stripped) = t
+        .strip_suffix("\\*.*")
+        .or_else(|| t.strip_suffix("/*"))
+        .or_else(|| t.strip_suffix("\\*"))
+    {
         t = stripped;
         if t.is_empty() {
             return true;
