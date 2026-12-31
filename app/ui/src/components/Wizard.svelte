@@ -10,6 +10,7 @@
     downloadModel,
     formatBytes,
     importLocalGguf,
+    isCloudProvider,
     listAudioDevices,
     runBenchmark,
     saveConfig,
@@ -59,6 +60,7 @@
   let benchmarkError = $state<string | null>(null);
 
   let preferCloud = $state(false);
+  let cloudDeferredSelected = $state(false);
 
   let downloading = $state(false);
   let downloadError = $state<string | null>(null);
@@ -159,6 +161,7 @@
 
   function selectTier(tier: ModelTier): void {
     preferCloud = false;
+    cloudDeferredSelected = false;
     draft.selected_tier = tier;
     draft.selected_asr = asrForTier(tier);
     if (draft.provider !== 'ollama') {
@@ -168,8 +171,9 @@
 
   function chooseCloud(): void {
     preferCloud = true;
-    if (draft.provider === 'llama' || draft.provider === 'ollama') {
-      draft.provider = 'gemini';
+    cloudDeferredSelected = true;
+    if (!draft.cloud_consent_given && isCloudProvider(draft.provider)) {
+      draft.provider = 'llama';
     }
   }
 
@@ -300,6 +304,10 @@
       const cleanedVariants = takes.map((v) => v.trim()).filter((v) => v.length > 0);
       const payload: AppConfig = {
         ...draft,
+        provider:
+          isCloudProvider(draft.provider) && !draft.cloud_consent_given
+            ? 'llama'
+            : draft.provider,
         wake_variants: cleanedVariants.length > 0 ? cleanedVariants : draft.wake_variants
       };
       await saveConfig(payload);
@@ -520,6 +528,11 @@
               {$t('wizard.recommendation.useLocal')}
             </button>
           </div>
+          {#if cloudDeferredSelected}
+            <p class="section-desc" data-testid="cloud-deferred-note">
+              {$t('wizard.recommendation.cloudDeferredNote')}
+            </p>
+          {/if}
         </div>
       {/if}
 

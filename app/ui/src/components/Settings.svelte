@@ -46,6 +46,7 @@
 
   let consentOpen = $state(false);
   let pendingConsentProvider = $state<CloudProvider>('gemini');
+  let pendingSaveAction = $state<'provider' | 'all'>('provider');
 
   let providerNotice = $state<string | null>(null);
   let providerError = $state<string | null>(null);
@@ -95,6 +96,39 @@
     }
   }
 
+  let prevConfigAllowlist = untrack(() => config.allowlist);
+
+  $effect(() => {
+    const incoming = config.allowlist;
+    if (incoming !== prevConfigAllowlist) {
+      const added = incoming.filter(
+        (entry) =>
+          !prevConfigAllowlist.some(
+            (old) =>
+              old.program === entry.program &&
+              old.args.length === entry.args.length &&
+              old.args.every((arg, idx) => arg === entry.args[idx])
+          )
+      );
+      prevConfigAllowlist = incoming;
+      if (added.length > 0) {
+        const merged = [...draft.allowlist];
+        for (const entry of added) {
+          const exists = merged.some(
+            (item) =>
+              item.program === entry.program &&
+              item.args.length === entry.args.length &&
+              item.args.every((arg, idx) => arg === entry.args[idx])
+          );
+          if (!exists) {
+            merged.push({ program: entry.program, args: [...entry.args] });
+          }
+        }
+        draft.allowlist = merged;
+      }
+    }
+  });
+
   $effect(() => {
     void refreshAudit();
     void loadMemoryTab('profile');
@@ -140,18 +174,22 @@
       .filter((line) => line.length > 0);
   }
 
+  async function persistPendingApiKey(): Promise<void> {
+    if (isCloudProvider(draft.provider) && apiKeyInput.trim().length > 0) {
+      const provider = draft.provider;
+      const secret = apiKeyInput;
+      await setApiKey(provider, secret);
+      apiKeyInput = '';
+      keyStatus = { ...keyStatus, [provider]: true };
+      onApiKeyStatusChange?.(provider, true);
+    }
+  }
+
   async function persistProvider(): Promise<void> {
     providerNotice = null;
     providerError = null;
     try {
-      if (isCloudProvider(draft.provider) && apiKeyInput.trim().length > 0) {
-        const provider = draft.provider;
-        const secret = apiKeyInput;
-        await setApiKey(provider, secret);
-        apiKeyInput = '';
-        keyStatus = { ...keyStatus, [provider]: true };
-        onApiKeyStatusChange?.(provider, true);
-      }
+      await persistPendingApiKey();
       syncWakeVariants();
       await saveConfig(draft);
       providerNotice = $t('settings.providerSaved');
@@ -164,16 +202,35 @@
   async function handleSaveProvider(): Promise<void> {
     if (isCloudProvider(draft.provider) && !draft.cloud_consent_given) {
       pendingConsentProvider = draft.provider;
+      pendingSaveAction = 'provider';
       consentOpen = true;
       return;
     }
     await persistProvider();
   }
 
+  async function persistAllSettings(): Promise<void> {
+    saveNotice = null;
+    saveError = null;
+    try {
+      await persistPendingApiKey();
+      syncWakeVariants();
+      await saveConfig(draft);
+      saveNotice = $t('settings.savedNotice');
+      onSaved?.(draft);
+    } catch (err) {
+      saveError = $t('settings.saveError', { error: String(err) });
+    }
+  }
+
   async function handleConsentConfirm(): Promise<void> {
     consentOpen = false;
     draft.cloud_consent_given = true;
-    await persistProvider();
+    if (pendingSaveAction === 'all') {
+      await persistAllSettings();
+    } else {
+      await persistProvider();
+    }
   }
 
   function handleConsentCancel(): void {
@@ -236,19 +293,11 @@
   async function handleSaveAll(): Promise<void> {
     if (isCloudProvider(draft.provider) && !draft.cloud_consent_given) {
       pendingConsentProvider = draft.provider;
+      pendingSaveAction = 'all';
       consentOpen = true;
       return;
     }
-    saveNotice = null;
-    saveError = null;
-    try {
-      syncWakeVariants();
-      await saveConfig(draft);
-      saveNotice = $t('settings.savedNotice');
-      onSaved?.(draft);
-    } catch (err) {
-      saveError = $t('settings.saveError', { error: String(err) });
-    }
+    await persistAllSettings();
   }
 </script>
 

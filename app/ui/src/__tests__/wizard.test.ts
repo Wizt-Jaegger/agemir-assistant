@@ -183,4 +183,45 @@ describe('Wizard.svelte', () => {
       expect(onComplete).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('keeps provider local when clicking cloud recommendation without consent', async () => {
+    const onComplete = vi.fn();
+    render(Wizard, {
+      props: {
+        config: baseConfig({ cloud_consent_given: false, provider: 'llama' }),
+        initialStep: 4,
+        onComplete
+      }
+    });
+
+    await fireEvent.click(screen.getByTestId('benchmark-run'));
+    await waitFor(() => {
+      expect(screen.getByTestId('benchmark-result')).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+
+    // Step 5: click "Use Cloud Provider (configure in Settings)"
+    await fireEvent.click(screen.getByTestId('recommend-cloud-btn'));
+    expect(screen.getByTestId('cloud-deferred-note')).toBeInTheDocument();
+
+    // Jump to Step 9 and finish
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await fireEvent.click(screen.getByTestId('wizard-finish'));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        'save_config',
+        expect.objectContaining({
+          config: expect.objectContaining({
+            provider: 'llama',
+            cloud_consent_given: false
+          })
+        })
+      );
+      expect(onComplete).toHaveBeenCalledTimes(1);
+    });
+  });
 });

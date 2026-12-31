@@ -82,4 +82,53 @@ describe('ConfirmPopup.svelte', () => {
     });
     expect(onResolved).toHaveBeenCalledWith(false);
   });
+
+  it('hides Remember button when run_cli args contain non-string items', () => {
+    render(ConfirmPopup, {
+      props: {
+        request: {
+          ...sampleRequest,
+          args: { program: 'echo', args: ['hello', 42] }
+        }
+      }
+    });
+
+    expect(screen.queryByTestId('confirm-remember')).not.toBeInTheDocument();
+  });
+
+  it('stops countdown before awaiting onRemember so auto-deny cannot race approval', async () => {
+    vi.useFakeTimers();
+    let resolveRemember!: () => void;
+    const onRemember = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRemember = resolve;
+        })
+    );
+    const onResolved = vi.fn();
+
+    render(ConfirmPopup, {
+      props: { request: sampleRequest, onRemember, onResolved }
+    });
+
+    await fireEvent.click(screen.getByTestId('confirm-remember'));
+    expect(onRemember).toHaveBeenCalledWith({ program: 'ls', args: ['-la'] });
+
+    // Even after the full timeout elapses while saving the allowlist entry, auto-deny must not fire.
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(mockInvoke).not.toHaveBeenCalledWith('submit_confirmation', {
+      callId: 'call-abc-123',
+      approved: false
+    });
+
+    vi.useRealTimers();
+    resolveRemember();
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith('submit_confirmation', {
+        callId: 'call-abc-123',
+        approved: true
+      });
+      expect(onResolved).toHaveBeenCalledWith(true);
+    });
+  });
 });

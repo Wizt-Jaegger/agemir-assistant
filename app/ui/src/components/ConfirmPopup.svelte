@@ -18,6 +18,14 @@
   let submitted = $state(false);
   let busy = $state(false);
   let errorMsg = $state<string | null>(null);
+  let intervalId: ReturnType<typeof setInterval> | null = null;
+
+  function stopCountdown(): void {
+    if (intervalId !== null) {
+      clearInterval(intervalId);
+      intervalId = null;
+    }
+  }
 
   const totalSecs = $derived(Math.max(1, request.timeout_secs || 20));
   const progressPct = $derived(Math.max(0, Math.min(100, (remainingSecs / totalSecs) * 100)));
@@ -42,9 +50,12 @@
     if (typeof record.program !== 'string' || record.program.trim().length === 0) {
       return null;
     }
-    const args = Array.isArray(record.args)
-      ? record.args.filter((item): item is string => typeof item === 'string')
-      : [];
+    if (record.args !== undefined) {
+      if (!Array.isArray(record.args) || !record.args.every((item) => typeof item === 'string')) {
+        return null;
+      }
+    }
+    const args = record.args ? [...record.args] : [];
     return { program: record.program, args };
   });
 
@@ -52,6 +63,7 @@
     if (submitted) {
       return;
     }
+    stopCountdown();
     submitted = true;
     busy = true;
     errorMsg = null;
@@ -67,10 +79,11 @@
   }
 
   async function handleRemember(): Promise<void> {
-    if (submitted || !rememberEntry) {
+    if (submitted || busy || !rememberEntry) {
       return;
     }
     busy = true;
+    stopCountdown();
     errorMsg = null;
     try {
       await onRemember?.(rememberEntry);
@@ -90,20 +103,20 @@
     busy = false;
     errorMsg = null;
 
-    const interval = setInterval(() => {
-      if (submitted) {
-        clearInterval(interval);
+    stopCountdown();
+    intervalId = setInterval(() => {
+      if (submitted || busy) {
         return;
       }
       remainingSecs = Math.max(0, remainingSecs - 1);
       if (remainingSecs === 0) {
-        clearInterval(interval);
+        stopCountdown();
         void respond(false);
       }
     }, 1000);
 
     return () => {
-      clearInterval(interval);
+      stopCountdown();
     };
   });
 </script>

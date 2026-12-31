@@ -127,4 +127,55 @@ describe('Settings.svelte', () => {
       );
     });
   });
+
+  it('handleSaveAll persists a typed API key on a cloud provider and syncs new allowlist entries', async () => {
+    const { rerender } = render(Settings, {
+      props: {
+        config: configWithKeys({
+          provider: 'gemini',
+          cloud_consent_given: true
+        })
+      }
+    });
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith('read_audit_log', { limit: 100 });
+    });
+
+    const keyInput = screen.getByTestId('provider-api-key-input') as HTMLInputElement;
+    await fireEvent.input(keyInput, { target: { value: 'sk-test-secret-123' } });
+    await fireEvent.click(screen.getByTestId('settings-save-btn'));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith('set_api_key', {
+        provider: 'gemini',
+        key: 'sk-test-secret-123'
+      });
+      expect(mockInvoke).toHaveBeenCalledWith(
+        'save_config',
+        expect.objectContaining({
+          config: expect.objectContaining({
+            provider: 'gemini',
+            cloud_consent_given: true
+          })
+        })
+      );
+    });
+    expect(keyInput.value).toBe('');
+
+    // Simulate ConfirmPopup remembering a new CLI command while Settings is open.
+    await rerender({
+      config: configWithKeys({
+        provider: 'gemini',
+        cloud_consent_given: true,
+        allowlist: [
+          { program: 'ls', args: ['-la'] },
+          { program: 'whoami', args: [] }
+        ]
+      })
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('allowlist-list')).toHaveTextContent('whoami');
+    });
+  });
 });

@@ -72,14 +72,16 @@
       try {
         const uState = await listenEvent<StateEventPayload>(EVENT_STATE, (payload) => {
           simulate = Boolean(payload.simulate);
-          if (!activeConfirm) {
+          if (isOrbWindow || !activeConfirm) {
             orbState = mapTrayToOrb(payload.state);
           }
         });
         const uConfirm = await listenEvent<ConfirmEventPayload>(
           EVENT_CONFIRM_REQUEST,
           (payload) => {
-            activeConfirm = payload;
+            if (!isOrbWindow) {
+              activeConfirm = payload;
+            }
             orbState = 'confirming';
           }
         );

@@ -91,6 +91,8 @@ export const es: LocaleMessages = {
       cloudBody:
         'Tu equipo tiene menos de 6.0 GB de RAM total o menos de 3.0 GB disponibles. Se recomienda usar un LLM en la nube (Gemini, OpenAI o Anthropic) para mejor velocidad y calidad. Podrás configurar tu clave API y consentimiento en Ajustes.',
       useCloud: 'Usar proveedor en la nube (configurar en Ajustes)',
+      cloudDeferredNote:
+        'El modo local seguirá activo por ahora. Abre Ajustes al finalizar para introducir una clave API y aceptar el consentimiento de datos en la nube.',
       useLocal: 'Mantener modo local',
       tier1Title: 'Nivel 1 — Local ligero',
       tier1Meta: '6.0–9.9 GB RAM · Qwen2.5 1.5B Q4_K_M + Whisper tiny',

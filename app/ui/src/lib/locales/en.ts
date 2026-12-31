@@ -89,6 +89,8 @@ export const en = {
       cloudBody:
         'Your system has less than 6.0 GB total RAM or less than 3.0 GB available RAM. Using a cloud LLM (Gemini, OpenAI, or Anthropic) is strongly recommended for reliable speed and quality. You can configure your API key and consent in Settings.',
       useCloud: 'Use Cloud Provider (configure in Settings)',
+      cloudDeferredNote:
+        'Local mode stays active for now. Open Settings after setup to enter an API key and approve cloud data-sharing consent.',
       useLocal: 'Keep Local Mode',
       tier1Title: 'Tier 1 — Lightweight Local',
       tier1Meta: '6.0–9.9 GB RAM · Qwen2.5 1.5B Q4_K_M + Whisper tiny',
