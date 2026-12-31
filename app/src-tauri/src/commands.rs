@@ -21,7 +21,9 @@ use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
 use crate::agent_runner::AgentRunner;
-use crate::downloader::{download_model_by_id, import_local_gguf as import_gguf_file};
+use crate::downloader::{
+    download_model_by_id, https_only_client, import_local_gguf as import_gguf_file,
+};
 use crate::tray::{update_tray, TrayState};
 
 pub const EVENT_STATE: &str = "emi:state";
@@ -130,6 +132,8 @@ pub struct ConfigDto {
     pub allowlist: Vec<AllowlistEntry>,
     pub api_key_set: bool,
     pub provider_api_keys_set: BTreeMap<String, bool>,
+    #[serde(default)]
+    pub simulate: bool,
 }
 
 /// Payload emitted on the `emi:state` event.
@@ -137,6 +141,8 @@ pub struct ConfigDto {
 pub struct StateEventPayload {
     pub state: TrayState,
     pub muted: bool,
+    #[serde(default)]
+    pub simulate: bool,
 }
 
 /// Payload emitted on the `emi:confirm_request` event.
@@ -181,6 +187,11 @@ pub struct ConnectionTestResult {
 
 /// Loads `config.toml` and returns a redacted [`ConfigDto`] with `api_key_set` booleans only.
 pub fn get_config_dto(paths: &AppPaths) -> Result<ConfigDto, String> {
+    get_config_dto_with_simulate(paths, false)
+}
+
+/// Loads `config.toml` and returns a redacted [`ConfigDto`] including active `--simulate` mode.
+pub fn get_config_dto_with_simulate(paths: &AppPaths, simulate: bool) -> Result<ConfigDto, String> {
     let cfg = AppConfig::load(&paths.config_path)
         .map_err(|err| format!("failed to load config.toml: {err}"))?;
 
@@ -212,6 +223,7 @@ pub fn get_config_dto(paths: &AppPaths) -> Result<ConfigDto, String> {
         allowlist: cfg.allowlist,
         api_key_set,
         provider_api_keys_set,
+        simulate,
     })
 }
 
@@ -427,7 +439,8 @@ pub fn test_provider_connection_at(
 
 #[tauri::command]
 pub fn get_config(state: State<'_, DaemonState>) -> Result<ConfigDto, String> {
-    get_config_dto(&state.paths)
+    let simulate = state.inner.lock().map(|g| g.simulate).unwrap_or(false);
+    get_config_dto_with_simulate(&state.paths, simulate)
 }
 
 #[tauri::command]
@@ -436,7 +449,13 @@ pub fn save_config(
     state: State<'_, DaemonState>,
     config: AppConfig,
 ) -> Result<(), String> {
+    let prev_autostart = AppConfig::load(&state.paths.config_path)
+        .map(|cfg| cfg.autostart)
+        .unwrap_or(false);
     save_config_at(&state.paths, &config)?;
+    if config.autostart != prev_autostart {
+        sync_autostart(&app, config.autostart);
+    }
     let (tray_state, muted) = {
         let mut inner = state
             .inner
@@ -447,6 +466,20 @@ pub fn save_config(
     };
     update_tray(&app, config.language, tray_state, muted);
     Ok(())
+}
+
+fn sync_autostart(app: &AppHandle, enabled: bool) {
+    use tauri_plugin_autostart::ManagerExt;
+    let autolaunch = app.autolaunch();
+    let result = if enabled {
+        autolaunch.enable()
+    } else {
+        autolaunch.disable()
+    };
+    if let Err(err) = result {
+        let action = if enabled { "enable" } else { "disable" };
+        eprintln!("warning: failed to {action} autostart: {err}");
+    }
 }
 
 #[tauri::command]
@@ -473,9 +506,7 @@ pub async fn download_model(
 ) -> Result<String, String> {
     let dest_dir = state.paths.models_dir.clone();
     tokio::task::spawn_blocking(move || {
-        let client = Client::builder()
-            .build()
-            .map_err(|err| format!("failed to build HTTP client: {err}"))?;
+        let client = https_only_client().map_err(|err| err.to_string())?;
         let path = download_model_by_id(&model_id, &dest_dir, &client, |progress| {
             let _ = app.emit(EVENT_DOWNLOAD_PROGRESS, progress);
         })

@@ -131,6 +131,11 @@ impl AgentRunner {
         let stdout = self
             .take_stdout()
             .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "stdout unavailable"))?;
+        if let Some(mut stderr) = self.take_stderr() {
+            thread::spawn(move || {
+                let _ = io::copy(&mut stderr, &mut io::sink());
+            });
+        }
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let reader = BufReader::new(stdout);
@@ -253,6 +258,25 @@ mod tests {
         assert_eq!(
             timeout_for_provider(ProviderKind::Anthropic),
             Duration::from_secs(60)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wait_with_timeout_drains_large_stderr_without_deadlock() {
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c").arg(
+            "dd if=/dev/zero bs=1024 count=192 2>/dev/null >&2; printf '{\"type\":\"final\",\"ok\":true,\"say\":\"done\",\"error\":null}\\n'",
+        );
+        let mut runner = AgentRunner::spawn_raw(cmd, Duration::from_secs(5)).expect("spawn sh");
+        let final_event = runner.wait_with_timeout(|_| {}).expect("wait_with_timeout");
+        assert_eq!(
+            final_event,
+            AgentEvent::Final {
+                ok: true,
+                say: "done".to_string(),
+                error: None,
+            }
         );
     }
 }

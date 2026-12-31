@@ -9,7 +9,13 @@ feature-depth = 1
 [advisories]
 # Flag unmaintained crates across the full dependency graph (compatible with cargo-deny 0.22.x).
 unmaintained = "all"
-ignore = []
+ignore = [
+    # Unmaintained-only (0 vulnerabilities) via upstream tauri-plugin-single-instance v2.5.5 -> zbus v5.19.2;
+    # merged into zbus 6.0.0. Revisit once tauri-plugin-single-instance upgrades to zbus 6.x.
+    "RUSTSEC-2026-0370", # zvariant v5.15.2
+    "RUSTSEC-2026-0371", # zbus_names v4.3.5
+    "RUSTSEC-2026-0372", # zvariant_derive v5.15.1
+]
 
 [licenses]
 # Strict allowlist: cargo-deny v2 (0.15+) removed `licenses.deny` (PR #611) and denies
@@ -32,6 +38,8 @@ allow = [
     # Build-time transitive libbz2-rs-sys v0.2.8 via sherpa-onnx-sys -> zip -> bzip2
     # (unpacks prebuilt tar.bz2 archives at build time; not linked into the runtime binary).
     "bzip2-1.0.6",
+    # Build-time transitive target-lexicon v0.13.5 via cfg-expr -> system-deps -> soup3-sys/atk-sys -> tauri v2.13.1.
+    "Apache-2.0 WITH LLVM-exception",
 ]
 confidence-threshold = 0.8
 exceptions = []

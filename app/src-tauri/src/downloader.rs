@@ -13,6 +13,7 @@ use uuid::Uuid;
 const BUNDLED_MANIFEST_TOML: &str = include_str!("../../../assets/models.toml");
 const DOWNLOAD_BUFFER_BYTES: usize = 64 * 1024;
 const PROGRESS_EMIT_STEP_BYTES: u64 = 256 * 1024;
+const MAX_REDIRECTS: usize = 10;
 
 /// Progress event payload emitted during model download and verification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +85,28 @@ pub fn load_bundled_manifest() -> Result<ModelManifest, DownloadError> {
 pub fn is_https_url(url: &str) -> bool {
     url.strip_prefix("https://")
         .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+}
+
+/// Builds a redirect policy rejecting any non-`https://` hop and capping chains at 10 redirects.
+pub fn https_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        } else if attempt.url().scheme() != "https" {
+            let msg = format!("refusing non-https:// redirect target: '{}'", attempt.url());
+            attempt.error(msg)
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
+/// Builds a blocking [`Client`] configured to reject non-`https://` redirects.
+pub fn https_only_client() -> Result<Client, DownloadError> {
+    Client::builder()
+        .redirect(https_redirect_policy())
+        .build()
+        .map_err(|err| DownloadError::Network(err.to_string()))
 }
 
 fn is_loopback_http_url(url: &str) -> bool {
@@ -189,6 +212,10 @@ fn fetch_and_verify(
         .get(url)
         .send()
         .map_err(|err| DownloadError::Network(err.to_string()))?;
+
+    if !allow_loopback_http && response.url().scheme() != "https" {
+        return Err(DownloadError::InsecureUrl(response.url().to_string()));
+    }
 
     let status = response.status();
     if !status.is_success() {
@@ -403,5 +430,48 @@ mod tests {
     fn bundled_manifest_parses_cleanly() {
         let manifest = load_bundled_manifest().expect("bundled models.toml must parse");
         assert!(!manifest.models.is_empty());
+    }
+
+    #[test]
+    fn https_redirect_policy_rejects_http_target() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let downgraded_hit = Arc::new(AtomicBool::new(false));
+        let hit_clone = Arc::clone(&downgraded_hit);
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten().take(2) {
+                let mut stream = stream;
+                let mut req_buf = [0u8; 1024];
+                let n = stream.read(&mut req_buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&req_buf[..n]);
+                if req.starts_with("GET /downgraded ") {
+                    hit_clone.store(true, Ordering::Release);
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+                    break;
+                }
+                let resp = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://{addr}/downgraded\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let client = https_only_client().expect("build https_only_client");
+        let err = client
+            .get(format!("http://{addr}/start"))
+            .send()
+            .expect_err("http redirect target must be rejected");
+        assert!(
+            err.to_string().contains("non-https://") || format!("{err:?}").contains("non-https://"),
+            "unexpected redirect error: {err:?}"
+        );
+        assert!(
+            !downgraded_hit.load(Ordering::Acquire),
+            "client must never follow redirect to http:// target"
+        );
     }
 }

@@ -54,7 +54,7 @@ pub fn apply_mute(app: &AppHandle, muted: bool) -> bool {
 }
 
 pub(crate) fn apply_mute_with_state(app: &AppHandle, state: &DaemonState, muted: bool) -> bool {
-    let (lang, tray_state) = {
+    let (lang, tray_state, simulate) = {
         let Ok(mut inner) = state.inner.lock() else {
             return muted;
         };
@@ -66,7 +66,7 @@ pub(crate) fn apply_mute_with_state(app: &AppHandle, state: &DaemonState, muted:
         } else {
             TrayState::Idle
         };
-        (inner.language, inner.tray_state)
+        (inner.language, inner.tray_state, inner.simulate)
     };
     update_tray(app, lang, tray_state, muted);
     let _ = app.emit(
@@ -74,6 +74,7 @@ pub(crate) fn apply_mute_with_state(app: &AppHandle, state: &DaemonState, muted:
         StateEventPayload {
             state: tray_state,
             muted,
+            simulate,
         },
     );
     muted
@@ -95,7 +96,7 @@ pub fn kill_agent(app: &AppHandle) -> bool {
 }
 
 pub(crate) fn kill_agent_with_state(app: &AppHandle, state: &DaemonState) -> bool {
-    let (runner, lang, tray_state, muted) = {
+    let (runner, lang, tray_state, muted, simulate) = {
         let Ok(mut inner) = state.inner.lock() else {
             return false;
         };
@@ -106,7 +107,13 @@ pub(crate) fn kill_agent_with_state(app: &AppHandle, state: &DaemonState) -> boo
         } else {
             TrayState::Idle
         };
-        (runner, inner.language, inner.tray_state, inner.muted)
+        (
+            runner,
+            inner.language,
+            inner.tray_state,
+            inner.muted,
+            inner.simulate,
+        )
     };
 
     let killed = if let Some(mut child) = runner {
@@ -122,6 +129,7 @@ pub(crate) fn kill_agent_with_state(app: &AppHandle, state: &DaemonState) -> boo
         StateEventPayload {
             state: tray_state,
             muted,
+            simulate,
         },
     );
     killed
@@ -217,6 +225,14 @@ pub fn run() {
             let handle = app.handle();
             setup_tray(handle, initial_lang)?;
             register_global_shortcuts(handle, initial_lang);
+            let _ = handle.emit(
+                EVENT_STATE,
+                StateEventPayload {
+                    state: TrayState::Idle,
+                    muted: false,
+                    simulate: startup_flags.simulate,
+                },
+            );
             if startup_flags.simulate {
                 eprintln!("info: starting Agemir Assistant in offline --simulate mode");
             }
